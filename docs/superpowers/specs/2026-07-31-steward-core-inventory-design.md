@@ -1,4 +1,4 @@
-# Warden — Core Inventory Design
+# Steward — Core Inventory Design
 
 **Date:** 2026-07-31
 **Stage:** 1 (1a spine, 1b trust layer)
@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-Warden is a multi-site, multi-department inventory management system for a clinical
+Steward is a multi-site, multi-department inventory management system for a clinical
 research organisation. It tracks what stock is held, where it is, what condition it is
 in, and every change that has ever been made to it, with a record complete enough to
 satisfy a recall, an accountability reconciliation, or a regulatory inspection.
@@ -19,7 +19,7 @@ product has been field-tested. That path is a design input, not a distant aspira
 it is why the system is single-tenant in behaviour but multi-tenant in shape from the
 first migration.
 
-Warden is a new project. It is not derived from PantryAid, though two ideas carry over:
+Steward is a new project. It is not derived from PantryAid, though two ideas carry over:
 the operation-log approach to concurrent writes, and the discipline around authorship
 and access that the author applies to their other work.
 
@@ -38,16 +38,16 @@ specific ways:
 - Recall queries must be answerable: given a lot, where is every remaining unit and
   where did the rest go.
 
-**Hard boundary: Warden holds no patient data.** Stock issued for use is recorded as a
+**Hard boundary: Steward holds no patient data.** Stock issued for use is recorded as a
 movement out of the system with a reason code, a timestamp, the acting staff member, and
 the batch or serial. No patient identifier, name, study participant code, or clinical
-detail is stored anywhere in the system. This keeps Warden outside health-data scope
+detail is stored anywhere in the system. This keeps Steward outside health-data scope
 under POPIA and materially reduces its compliance burden and breach exposure. This
 boundary is load-bearing and must not erode: adding a patient reference field, even for
 convenience, changes the regulatory position of the entire system and requires a
 deliberate decision, not a pull request.
 
-**Compliance limits.** Warden can be built to support these requirements. It cannot be
+**Compliance limits.** Steward can be built to support these requirements. It cannot be
 certified as compliant by its developer. Formal regulatory sign-off requires an
 accountable party at the deploying organisation and is out of scope for this design.
 
