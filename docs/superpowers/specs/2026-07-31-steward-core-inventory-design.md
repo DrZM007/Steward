@@ -195,11 +195,55 @@ workstations, and immediate session revocation on deactivation or role change.
 
 ### 5.10 Backup and recovery
 
-Production runs on a Supabase plan with daily backups and point-in-time recovery; the free
-tier is explicitly inadequate for live operational data. Restore procedure is documented
-and tested before go-live, not after an incident. Because the ledger is append-only and
-holdings are derived, a restore followed by ledger replay is a coherent recovery path
-rather than a guess.
+Production runs on a Supabase plan with daily backups; the free tier is explicitly
+inadequate for live operational data. Point-in-time recovery is a paid add-on above the
+Pro plan and is a separate decision — it is the difference between losing up to a day of
+movements and losing minutes. Restore procedure is documented and tested before go-live,
+not after an incident. Because the ledger is append-only and holdings are derived, a
+restore followed by ledger replay is a coherent recovery path rather than a guess.
+
+### 5.11 Postgres security configuration
+
+The trust boundary in Section 5.2 depends entirely on how Postgres is configured. Postgres
+defaults are permissive in three ways that each individually defeat the design. These are
+migration requirements and CI-enforced invariants, not implementation preferences.
+
+**Execution is default-deny.** Postgres grants `EXECUTE` on new functions to `PUBLIC`.
+Because the Supabase anonymous key is public by design, an unrevoked function is callable
+by an unauthenticated caller — and a `security definer` function runs with its owner's
+privileges, bypassing RLS entirely. The safety mechanism becomes the largest hole in the
+system.
+
+- `REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon`
+- `ALTER DEFAULT PRIVILEGES` revokes `EXECUTE` from `PUBLIC` and `anon` for future
+  functions
+- `EXECUTE` granted explicitly to `authenticated`, function by function
+- CI test: fail if `anon` or `PUBLIC` holds `EXECUTE` on any function outside an explicit
+  allowlist
+
+**`search_path` is pinned on every `security definer` function.** A function referencing
+objects unqualified resolves them through the caller's `search_path`. A caller able to
+create objects earlier in that path substitutes their own and has it executed with the
+function owner's privileges. This is the standard Postgres privilege escalation.
+
+- Every `security definer` function declares `SET search_path = ''`
+- Every object reference inside those functions is schema-qualified
+- `CREATE` on `public` revoked from application roles
+- CI test: fail if any `security definer` function lacks an explicit `search_path`
+
+**Functions never trust caller-supplied identity or scope.** If a function accepts the
+acting user or the organisation as a parameter and trusts it, a user in one department
+issues another department's stock by passing its location, or attributes a movement to a
+colleague. Every rule in Section 7 is bypassed by lying about a parameter.
+
+- The acting user is always derived inside the function from `auth.uid()`. It is never a
+  parameter, and `performed_by` cannot be supplied by a caller.
+- The organisation is always derived from the acting user's membership. Never a parameter.
+- Location, item, batch, and serial identifiers are parameters, and each is validated
+  against the acting user's scope inside the function before use — not merely used in a
+  query and left to RLS to filter.
+- CI test per function: a user scoped to one department calling with another department's
+  identifiers is rejected explicitly, not silently filtered to an empty result.
 
 ## 6. Data model
 
@@ -227,6 +271,18 @@ row insert, never a migration.
 A location may be marked private, excluding it from cross-department availability
 visibility entirely.
 
+Sites carry a **timezone**. Period reports use the site's local day, week, and month
+boundaries, and the timezone used appears in the report header. Without this, "the daily
+Pharmacy log" has no defined start and end.
+
+**Reparenting.** Moving a location updates its `ltree` path and every descendant's,
+maintained by a trigger with a test. Stale paths silently break every rollup query, so
+this is not left to application code. Reparenting a location that holds stock is recorded
+as an explicit audited relocation event rather than silently changing where stock appears
+with no movement in the ledger.
+
+**Deactivation** of a location holding non-zero stock is blocked.
+
 ### 6.2 Items
 
 An item is a catalogue entry: code, name, description, category, base unit of measure,
@@ -242,6 +298,13 @@ tracking mode, active flag, and a validated custom-attributes field.
 The mode is set once per item and enforced by the movement functions. A batch-tracked item
 cannot be received without a batch. A serial-tracked item cannot move in quantities other
 than one.
+
+**The tracking mode is immutable once any movement exists for the item.** Switching a
+quantity-tracked item to batch-tracked would leave existing holdings with no batch — a
+state the model says cannot exist — and every subsequent batch-aware query would return
+wrong results. Changing how an item is tracked requires creating a new item and moving
+stock across through recorded movements. Deactivation of an item holding non-zero stock is
+blocked.
 
 Item categories may be excluded from cross-department availability visibility, so
 controlled or restricted stock never appears in a discovery directory. This is a
@@ -261,6 +324,12 @@ entered incorrectly, and such errors are very hard to find after the fact.
 Conversion factors are versioned rather than edited, so historic movements always resolve
 using the factor that applied at the time.
 
+**Conversion constraints.** Base quantities are `numeric` with a declared scale. An item
+whose base unit is a discrete count rejects any conversion producing a non-integer result —
+a factor that yields half a vial is a data error, not a quantity. Rounding behaviour is
+defined explicitly rather than inherited from the database, and conversions are tested to
+round-trip exactly.
+
 ### 6.4 Batches and serials
 
 A **batch** record holds lot number, expiry date, manufacture date where known, and
@@ -272,6 +341,20 @@ Both are organisation-scoped and both are referenced by movements. Expiry lives 
 batch, which makes expiry sweeps, first-expiring-first picking, and recall queries
 straightforward: "every location currently holding any stock from batch X" is one query,
 and it answers the question a recall actually asks.
+
+**Batch identity.** A batch is uniquely identified by organisation, item, lot number, *and*
+expiry date. Keying on lot number alone would silently merge two deliveries sharing a lot
+number but carrying different expiry dates, leaving whichever expiry was written last — 
+corrupting expiry handling, FEFO, and recall scope simultaneously. A receipt presenting an
+existing lot number with a differing expiry creates a distinct batch and is flagged for
+review, since it usually indicates a data entry error at receipt.
+
+**Serial identity and lifecycle.** A serial is unique per organisation and item, not
+globally — two different items may legitimately carry the same manufacturer serial string.
+A serial carries an explicit state: held, in transit, issued, returned, or disposed, with
+transitions enforced by the movement functions. A disposed serial cannot be received again
+without an explicit audited reactivation, which is required for equipment returning from
+repair. At any moment a serial exists in exactly one location in exactly one state.
 
 ### 6.5 Stock holdings
 
@@ -293,6 +376,18 @@ holdings match the ledger. It is distinct from the *accountability reconciliatio
 in Section 10.1, which is an operational document showing opening balance, movements, and
 closing balance for a period. The two are unrelated despite the shared word, and the
 distinction matters when reading the failure modes in Section 11.
+
+**Holdings are written by upsert, never by separate insert-or-update logic.** Row locking
+protects an existing holding row but does nothing for a row that does not yet exist: two
+simultaneous first receipts of the same item, batch, and location would both attempt an
+insert and one would fail on the uniqueness constraint. All holding writes use `INSERT ...
+ON CONFLICT (location, item, batch, serial) DO UPDATE`, making creation and update one
+atomic lock-taking operation.
+
+**Mismatch alerting.** An integrity mismatch writes a system alert record visible to
+administrators inside the application. An alert nobody receives is not a control, so the
+question of external notification — email or otherwise — is an explicit decision required
+before go-live rather than an implementation detail.
 
 ### 6.6 Movements — the ledger
 
@@ -316,11 +411,23 @@ health data.
 received it. Usually identical; they diverge on a late or queued entry, and the difference
 is what an auditor needs to interpret the record. Both stored with timezone.
 
+**Backdating is bounded.** The client supplies when the action happened, but unbounded
+backdating would let a user place a movement before a completed stocktake to disguise a
+discrepancy. A configurable maximum backdating window applies, defaulting to something
+short; recording anything beyond it requires a specific permission and is flagged.
+
 **Corrections reverse, never erase.** A mistake is corrected by a reversing movement that
 references the original, with a reason. The history shows both the error and its
 correction, by whom and when. The interface presents this as a simple undo on a recent
 action; the underlying record stays complete and honest. This is also what an inspector
 expects — errors visibly corrected rather than invisibly removed.
+
+**Reversal is only valid while the reversed movement's effect is intact.** It is not
+universally possible to restore the prior position: receive ten units, issue all ten, then
+reverse the receipt, and holdings would go negative. The reversal function checks at the
+time of reversal and, where the stock has since moved on, refuses and directs the user to
+an adjustment with a reason instead. A reversal either restores the prior position exactly
+or is rejected with a specific explanation — never a partial, clamped, or negative result.
 
 ### 6.7 Transfers
 
@@ -330,6 +437,18 @@ in-transit holding, and lands at the destination only on confirmation.
 
 Nothing is counted twice or lost between two departments or two sites, and stock currently
 in motion is visible.
+
+**Receipt records an actual quantity, which may differ from the quantity dispatched.**
+Fifty dispatched and forty-eight arriving is routine; a model assuming they always match
+forces the receiver either to record something untrue or to leave the transfer open
+indefinitely. A shortfall creates a discrepancy record requiring a reason, and the missing
+quantity remains in transit pending investigation rather than silently disappearing.
+Receiving more than was dispatched is rejected outright.
+
+**In-transit stock ages and is surfaced.** Stock dispatched and never received would
+otherwise sit in an in-transit holding forever with nothing drawing attention to it. A
+report surfaces anything outstanding beyond a configurable threshold. A transfer can be
+cancelled, returning stock to its source as a recorded movement.
 
 ### 6.8 Requests
 
@@ -342,6 +461,11 @@ Stock never changes hands without a record, and both departments' figures stay c
 Declined and unfulfilled requests are retained as data. Repeated requests for the same
 item reveal that the requesting department should be stocking it — demand that is
 otherwise invisible.
+
+**Notification.** The holding department is notified in-app with an unread indicator.
+Without this, requests sit unseen and staff revert to informal channels, defeating the
+reason for building the workflow in 1a at all. Email notification is deferred alongside
+scheduled reports.
 
 ### 6.9 Access control tables
 
@@ -407,6 +531,12 @@ another department's holdings.
 Coarse bands are the default. Administrators may loosen this per organisation. Item
 categories and locations may be excluded from discovery entirely.
 
+**Accepted limitation.** Bands derived from exact quantities shift as stock moves, so an
+observer sampling the directory over time can infer another department's consumption
+patterns. The severity is low — these are internal colleagues, not external parties — but
+it is recorded as a known property rather than an accidental one. Band thresholds are
+configurable, and discovery visibility is itself a permission that can be withheld.
+
 ### 7.4 Enforced in two independent places
 
 The database function checks permission before acting. RLS constrains which rows the
@@ -432,6 +562,19 @@ not maintenance access.
 Multi-factor authentication is required unconditionally, since this tier crosses every
 organisation once there are customers.
 
+**Break-glass, not standing access.** The owner tier holds platform administration rights
+permanently — schema, deployment, configuration, and the health of the system itself. It
+does **not** hold standing read access to any organisation's operational data. Reaching
+customer data requires an explicit elevation that is time-boxed, tagged with a reason,
+logged distinctly, and visible to that organisation's administrators.
+
+Rationale: once there are customers, a single account with permanent unrestricted access
+across every organisation is one compromise away from exposing all of them, and logging an
+intrusion is not the same as preventing it. "The developer can read everything at any
+time" is also difficult to defend to a customer's compliance officer. Break-glass is
+stronger protection for the customer and better cover for the author — a bounded,
+justified, auditable access record rather than an unbounded standing right.
+
 Every owner action is written to the audit log and distinctly flagged, so its use is
 visible rather than silent. This protects the author as much as the customer: a clean
 record of what maintenance access did and when is what is needed if a data change is ever
@@ -445,6 +588,13 @@ password they know — shared or known credentials are the fastest route to a wo
 audit trail.
 
 Multi-factor authentication is available for all users and required for privileged roles.
+
+**Email addresses may only be changed by their owner**, confirmed at both the old and the
+new address. If an administrator could set another user's email, they could redirect a
+password reset and take over that account — including accounts more privileged than their
+own, bypassing the no-escalation rule in Section 7.5 entirely. Administrators may
+deactivate and re-invite, which is visible in the audit log, but may never silently
+redirect an existing identity.
 
 ## 8. Movements and traceability
 
@@ -639,6 +789,10 @@ run in continuous integration on every change. A failure blocks the merge.
 - Every table has RLS enabled, verified by querying the system catalogue.
 - No table grants direct write access to client roles where a function should be used.
 - The `service_role` key does not appear anywhere in the client bundle.
+- No function outside an explicit allowlist grants `EXECUTE` to `anon` or `PUBLIC`.
+- Every `security definer` function declares an explicit `search_path`.
+- No application role holds `CREATE` on the `public` schema.
+- No function accepts the acting user or the organisation as a parameter.
 
 ### 13.2 Permission tests
 
@@ -653,18 +807,37 @@ should and cannot do what it should not. Including specifically:
 - An organisation administrator cannot read or modify owner-tier records.
 - Once multiple organisations exist, no query crosses between them.
 - Private locations and excluded item categories never appear in discovery.
+- An unauthenticated caller holding the anonymous key cannot invoke any movement, role, or
+  approval function.
+- A user calling a function with another department's location identifier is rejected
+  explicitly, not silently filtered to an empty result.
+- An administrator cannot change another user's email address.
+- The owner tier cannot read an organisation's operational data without an active,
+  reason-tagged elevation, and that elevation is visible to the organisation's
+  administrators.
 
 ### 13.3 Data integrity tests
 
 - Stock cannot go negative.
 - Concurrent movements produce correct totals.
+- Concurrent *first* receipts of the same item, batch, and location produce one holding row
+  with the summed quantity, not a uniqueness violation.
 - Replayed operations apply exactly once.
-- Unit conversions round-trip exactly.
+- Unit conversions round-trip exactly, and a conversion yielding a fractional quantity of a
+  discrete item is rejected.
 - Rebuilding holdings from the ledger reproduces stored values.
-- A serial unit exists in exactly one location at a time.
+- A serial exists in exactly one location in exactly one state at a time.
 - A batch-tracked item cannot be received without a batch.
-- A reversing movement restores the prior position exactly.
+- The same lot number received with a different expiry produces two batches, not one.
+- A reversing movement either restores the prior position exactly or is rejected with a
+  specific reason. It never produces a partial, clamped, or negative result.
+- An item's tracking mode cannot be changed once movements exist for it.
+- A location or item holding non-zero stock cannot be deactivated.
+- Reparenting a location updates every descendant path.
 - Transfers cannot double-count or lose stock in transit.
+- A transfer receipt exceeding the dispatched quantity is rejected; a shortfall creates a
+  discrepancy record and leaves the difference in transit.
+- Backdating beyond the configured window is rejected without the relevant permission.
 
 ### 13.4 Audit tests
 
@@ -709,7 +882,22 @@ This spec has been through an internal consistency review. Issues found and reso
 - Authentication hardening, backup and recovery, and retention were absent despite the
   security bar; now covered in Sections 5.9, 5.10, and 14.
 
-Not yet done: the deeper adversarial security and data-model review discussed during
-design — threat modelling per role, privilege escalation paths, and integrity edge cases
-under concurrency. That review should happen against this document before implementation
-planning begins.
+**Adversarial review complete.** Recorded in
+`2026-07-31-steward-adversarial-review.md`: nineteen findings, three critical, eight high,
+eight medium. All nineteen resolutions are folded into this document.
+
+The three critical findings shared one root cause — the design named the trust boundary
+without specifying how Postgres is configured to enforce it. Postgres grants `EXECUTE` on
+functions to `PUBLIC`, resolves `search_path` through the caller, and trusts parameters
+unless they are validated. Each default individually defeats the design. Now covered in
+Section 5.11.
+
+The high findings clustered around state transitions described only in their happy path:
+reversal, transfer receipt, serial lifecycle, and tracking mode. Each now has its invalid
+transitions defined, not merely its valid ones.
+
+The architecture itself survived the review unchanged. Ledger-as-truth, derived holdings,
+two-layer permission enforcement, and transactional audit were not undermined by any
+finding.
+
+**Status: ready for implementation planning.**
