@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-31
 **Stage:** 1 (1a spine, 1b trust layer)
-**Status:** Design approved, pending review
+**Status:** Reviewed twice, resolutions folded in. Ready for implementation planning.
 
 ---
 
@@ -102,7 +102,7 @@ These govern every decision in this and later stages.
    access policy scopes on it, from the first migration.
 4. **Usable by staff with basic computer literacy.** The system carries complexity so the
    user does not. Section 9.
-5. **The ledger is the truth.** No quantity is ever edited directly. Section 5.
+5. **The ledger is the truth.** No quantity is ever edited directly. Section 6.
 6. **Extensible per department without schema changes.** Departmental requirements are
    still being gathered; the model must absorb them as configuration. Section 12.
 
@@ -149,8 +149,21 @@ RLS is not the only check. Permission is verified in the function and enforced a
 RLS, and both must pass. This is the direct answer to the concern that RLS is a single
 point of failure: it is the last line, not the only one.
 
+**Ownership separation is what makes that second layer real.** A table's owner is exempt
+from RLS on that table unless `FORCE ROW LEVEL SECURITY` is set, and `security definer`
+functions execute as their owner. If tables and functions share an owner — the default
+outcome of running migrations as a single role — then every function runs with RLS
+effectively switched off, and the claim of two independent layers is false.
+
+- Tables are owned by a role distinct from the role owning the `security definer`
+  functions.
+- `ALTER TABLE ... FORCE ROW LEVEL SECURITY` on every table, so even the owning role is
+  subject to policy.
+- Functions that must legitimately act across scopes do so through individually reasoned
+  and reviewed exceptions, never as an ambient consequence of running as owner.
+
 Enforcement is automated. A test queries the system catalogue and fails the build if any
-table lacks RLS.
+table lacks RLS or lacks forced RLS.
 
 ### 5.4 Server-side functions
 
@@ -180,11 +193,37 @@ Separate Supabase projects for development and production. Schema managed as mig
 files in the repository, never by hand in the dashboard. Every schema change is reviewed,
 versioned, and reproducible.
 
-### 5.8 Infrastructure decisions deferred
+**The production project cannot exist yet.** The free plan allows two projects in total
+across every organisation where the author is an owner or administrator, and both slots are
+now used — one by an unrelated project, one by `steward-dev`. Creating the production
+project requires upgrading the `Steward` organisation to Pro, which is a prerequisite of
+go-live rather than an afterthought, and is needed for daily backups regardless.
 
-Supabase organisation structure (second project in the existing free organisation versus a
-separate organisation) and database region are deferred to build time. Both are recorded
-as open decisions in Section 14.
+### 5.8 Infrastructure
+
+Decided and provisioned.
+
+- **Organisation:** a separate Supabase organisation named `Steward`, distinct from the
+  author's existing organisation. Supabase cannot mix free and paid projects within one
+  organisation, so separating them means upgrading for Steward's go-live bills only
+  Steward. The cost of this choice is that tooling authorised against the original
+  organisation cannot see the new one until it is re-authorised.
+- **Project:** `steward-dev`.
+- **Region:** `eu-west-1` (Ireland), chosen explicitly rather than as a general "Europe"
+  region, since general regions do not support read replicas or management through the API.
+  Region is permanent.
+
+  Rationale for Europe: Supabase offers no African region. POPIA section 72 permits
+  cross-border transfer where the recipient is subject to a law giving substantially
+  similar protection, and GDPR is the clearest available case for that — so an EU region is
+  the strongest transfer basis, not a compromise. Exposure is limited in any case, since
+  Steward holds no patient data and the only personal information is ordinary staff data.
+  Latency from South Africa is roughly 150–180ms, immaterial for a form-based application.
+- **Project security settings:** the Data API enabled (the client library requires it),
+  automatic exposure of new tables **disabled** so no table is client-reachable by default,
+  and automatic RLS **enabled** so every new table has row-level security from the moment
+  it exists. The last is a second layer beneath the CI test in Section 5.3, not a
+  replacement for it.
 
 ### 5.9 Authentication hardening
 
@@ -362,6 +401,16 @@ One table records current holdings: location, item, optional batch, optional ser
 quantity in base units, with a uniqueness constraint across that combination.
 Serial-tracked rows always carry a quantity of one.
 
+**The constraint must be declared `UNIQUE NULLS NOT DISTINCT`.** Batch and serial are null
+for quantity-tracked items, and Postgres treats nulls as distinct in unique constraints by
+default — so two rows for the same item at the same location, both with null batch and null
+serial, would not violate an ordinary constraint. The effect would be silent and severe:
+for every quantity-tracked item, which is the highest-volume stock in the building, the
+constraint never fires, the upsert below never conflicts, and each receipt creates another
+holding row. Stock levels would then depend on summing rows that were meant to be unique.
+The project runs Postgres 17, where `NULLS NOT DISTINCT` is available and is the correct
+construct.
+
 This unified shape means every query — department stock, site rollup, organisation totals,
 expiry report, recall trace — reads from one place with the same joins, keeping indexing
 simple enough to stay fast well beyond expected scale.
@@ -435,6 +484,12 @@ Movements between locations use a small state machine rather than a single entry
 dispatched, then received. Stock leaves the source immediately into a system-owned
 in-transit holding, and lands at the destination only on confirmation.
 
+**In-transit is a location kind.** Holdings require a location, so in-transit stock needs
+somewhere to be. One `in_transit` location per organisation, system-owned and not
+user-manageable, excluded from availability discovery and from department and site rollups,
+and reported separately. In-transit stock belongs to the organisation but to no department,
+which is precisely what the ageing report below needs to surface.
+
 Nothing is counted twice or lost between two departments or two sites, and stock currently
 in motion is visible.
 
@@ -485,14 +540,28 @@ invisible to and uneditable by organisation administrators. Detailed in Section 
 that reference must remain resolvable for the life of the record. Deactivation revokes
 access immediately and terminates active sessions; the historical trail stays intact.
 
+### 6.11 Notifications
+
+A notification record scoped to organisation and recipient, carrying a type, a reference to
+the subject record, and a read state. Required by the request workflow in Section 6.8,
+which is stage 1a, and reusable for the integrity alerts in Section 6.5 and the in-transit
+ageing warnings in Section 6.7. Small, but a stage 1a requirement needs a home in the
+model.
+
 ### 6.10 Audit log
 
 A separate append-only log capturing who did what, when, to which record, with before and
 after values. Written in the same transaction as the change, so an action and its audit
 entry are inseparable.
 
-No role, including owner, has update or delete permission on it. Retention is long;
-archival rather than deletion when it grows.
+**Append-only is enforced by a trigger, not by grants.** Revoking `UPDATE` and `DELETE`
+is insufficient: a table's owner retains full rights regardless of grants and can restore
+any revoked privilege. A trigger on both the audit log and the movement ledger raises an
+exception on any update or delete, whatever role attempts it. Revoked grants remain as
+defence in depth, but the trigger is the mechanism. Tested by attempting an update as the
+table owner and asserting it raises.
+
+Retention is long; archival rather than deletion when it grows.
 
 ## 7. Permissions and roles
 
@@ -610,7 +679,10 @@ Every stock change goes through the same function. One code path, one set of rul
 - Stock cannot be taken from a location that does not have it, checked inside the
   transaction.
 - Expired batches cannot be issued for use, but can be moved for quarantine or disposal —
-  expired stock still has to go somewhere and that journey must be recorded.
+  expired stock still has to go somewhere and that journey must be recorded. Expiry is
+  evaluated against the current date in the **site's** timezone, consistent with the report
+  boundary rule in Section 6.1. Without that, a site in South Africa running against a
+  database in Ireland would find stock issuable or blocked inconsistently around midnight.
 
 ### 8.2 Concurrency
 
@@ -627,6 +699,14 @@ The client generates the movement identifier before sending. Submitting the same
 identifier twice applies once and returns the same result. This covers a flaky connection,
 a double-tap on a phone, and a retry — and is the property that allows device-side offline
 queueing to be added later without redesign.
+
+**Replay returns success, not an error.** The naive implementation lets the second call hit
+a uniqueness violation on the identifier and return a database error — which is not "the
+same result", and a client treating errors as failure would retry indefinitely or show a
+false failure to the user. The movement function detects an existing movement with the same
+identifier and returns that movement's outcome as a success without writing anything. A
+client cannot distinguish a first application from a replay, which is what makes retry
+safe.
 
 ### 8.4 What traceability delivers
 
@@ -786,7 +866,8 @@ run in continuous integration on every change. A failure blocks the merge.
 
 ### 13.1 Structural security tests
 
-- Every table has RLS enabled, verified by querying the system catalogue.
+- Every table has RLS enabled *and forced*, verified by querying the system catalogue.
+- Tables and `security definer` functions do not share an owning role.
 - No table grants direct write access to client roles where a function should be used.
 - The `service_role` key does not appear anywhere in the client bundle.
 - No function outside an explicit allowlist grants `EXECUTE` to `anon` or `PUBLIC`.
@@ -822,7 +903,11 @@ should and cannot do what it should not. Including specifically:
 - Concurrent movements produce correct totals.
 - Concurrent *first* receipts of the same item, batch, and location produce one holding row
   with the summed quantity, not a uniqueness violation.
-- Replayed operations apply exactly once.
+- Two consecutive receipts of a **quantity-tracked** item at one location produce exactly
+  one holding row, proving the null-bearing uniqueness constraint actually fires.
+- Replayed operations apply exactly once, and the replay returns success with identical
+  content rather than an error.
+- A batch expiring today behaves identically regardless of the database server's timezone.
 - Unit conversions round-trip exactly, and a conversion yielding a fractional quantity of a
   discrete item is rejected.
 - Rebuilding holdings from the ledger reproduces stored values.
@@ -842,23 +927,21 @@ should and cannot do what it should not. Including specifically:
 ### 13.4 Audit tests
 
 - Every mutating operation writes an audit record.
-- No role can update or delete audit rows.
+- An update or delete on the audit log or the movement ledger raises an exception even when
+  attempted as the table owner.
 - Owner-tier actions are flagged distinctly.
 
 ## 14. Open decisions
 
 Deferred deliberately; none block design.
 
-- **Supabase organisation structure.** A second project in the existing free organisation
-  uses the second free project slot at no cost, but upgrading to Pro later bills the whole
-  organisation including the author's other project. A separate organisation keeps billing
-  independent. Free tier is adequate for development but not for live operational data:
-  no daily backups, no SLA, and projects pause after inactivity.
-- **Database region.** The author's existing project is in eu-west-1. For a South African
-  organisation, cross-border transfer under POPIA warrants a conscious decision rather than
-  an inherited default.
+- **Pro upgrade timing.** Required before go-live for daily backups and to create the
+  production project. Whether to add point-in-time recovery on top is a separate decision —
+  the difference between losing a day of movements and losing minutes.
 - **Scale targets.** Designed for a few thousand items and hundreds of daily movements,
-  with indexing and pagination sized for an order of magnitude more.
+  with indexing and pagination sized for an order of magnitude more. The implementation
+  plan names an index for each access pattern in Section 8.4, including the `ltree` GiST
+  index without which the subtree rollup in Section 6.1 degrades to a sequential scan.
 - **Departmental requirements** from Lab, Pharmacy, and stock room, expected to arrive as
   configuration against the extension points in Section 12.
 - **Retention periods.** Audit log and movement history retention are set long by default,
@@ -899,5 +982,30 @@ transitions defined, not merely its valid ones.
 The architecture itself survived the review unchanged. Ledger-as-truth, derived holdings,
 two-layer permission enforcement, and transactional audit were not undermined by any
 finding.
+
+**Second review complete.** Recorded in `2026-08-01-steward-second-review.md`: eleven
+findings, three critical, three high, five medium. All eleven resolutions are folded in.
+
+Where the first review asked whether the rules were correct, the second asked whether
+Postgres enforces them as written. In three places it does not, and each gap is invisible
+in normal operation:
+
+- Nulls are distinct in unique constraints by default, so the holdings constraint would
+  never have fired for quantity-tracked items — silently duplicating rows for the
+  highest-volume stock in the building and defeating the concurrency fix from the first
+  review. Now `UNIQUE NULLS NOT DISTINCT`.
+- Table owners are exempt from RLS, and `security definer` functions run as their owner, so
+  the "second independent layer" would have been absent exactly where it was claimed. Now
+  resolved by ownership separation and forced RLS.
+- Append-only cannot be achieved by revoking privileges, because an owner keeps rights
+  regardless of grants. Now enforced by triggers on the ledger and the audit log.
+
+The high findings closed genuine holes rather than ambiguities: in-transit stock had no
+location to occupy, replay would have returned an error instead of success, and "expired"
+had no defined moment across timezones.
+
+The architecture again survived unchanged. Remaining risk is implementation fidelity rather
+than design, which is what the CI tests in Section 13 exist to catch. A third review is not
+warranted.
 
 **Status: ready for implementation planning.**
