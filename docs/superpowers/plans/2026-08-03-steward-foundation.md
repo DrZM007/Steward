@@ -233,7 +233,7 @@ describe('platform assumptions', () => {
     });
   });
 
-  it('can force RLS so even the table owner is subject to policy', async () => {
+  it('can enable and force RLS', async () => {
     await withRollback(async (client) => {
       await client.query('create table pg_temp.force_probe (id int)');
       await client.query('alter table pg_temp.force_probe enable row level security');
@@ -244,6 +244,51 @@ describe('platform assumptions', () => {
       `);
       expect(rows[0].relrowsecurity).toBe(true);
       expect(rows[0].relforcerowsecurity).toBe(true);
+    });
+  });
+
+  it('confirms BYPASSRLS defeats FORCE RLS, so functions are not backstopped', async () => {
+    await withRollback(async (client) => {
+      await client.query('create table pg_temp.bypass_probe (id int)');
+      await client.query('insert into pg_temp.bypass_probe values (1)');
+      await client.query('alter table pg_temp.bypass_probe enable row level security');
+      await client.query('alter table pg_temp.bypass_probe force row level security');
+      // RLS is on, forced, and there are NO policies. A role subject to RLS
+      // would see nothing. postgres carries BYPASSRLS, which takes precedence
+      // over FORCE, so it still sees the row.
+      //
+      // This is asserted rather than merely observed because the security
+      // model depends on knowing it. security definer functions run as
+      // postgres and therefore bypass RLS: their own permission checks are
+      // the ONLY gate on that path, with no second net. See
+      // docs/superpowers/specs/2026-08-03-platform-verification-findings.md
+      //
+      // If this ever starts returning 0, the platform has changed and the
+      // security model should be revisited — favourably, but deliberately.
+      const { rows } = await client.query('select count(*)::int as n from pg_temp.bypass_probe');
+      expect(rows[0].n).toBe(1);
+    });
+  });
+
+  it('rejects a duplicate under NULLS NOT DISTINCT but accepts it under plain UNIQUE', async () => {
+    await withRollback(async (client) => {
+      // The holdings table depends on the first behaviour. The second is the
+      // trap it avoids: batch and serial are null for quantity-tracked items,
+      // so a plain constraint would never fire for the highest-volume stock.
+      await client.query(`
+        create table pg_temp.nn_probe (a int, b int, unique nulls not distinct (a, b))
+      `);
+      await client.query('insert into pg_temp.nn_probe values (1, null)');
+      await expect(
+        client.query('insert into pg_temp.nn_probe values (1, null)'),
+      ).rejects.toThrow(/duplicate key/);
+
+      await client.query('create table pg_temp.plain_probe (a int, b int, unique (a, b))');
+      await client.query('insert into pg_temp.plain_probe values (1, null)');
+      // No rejection: nulls are distinct by default.
+      await client.query('insert into pg_temp.plain_probe values (1, null)');
+      const { rows } = await client.query('select count(*)::int as n from pg_temp.plain_probe');
+      expect(rows[0].n).toBe(2);
     });
   });
 
@@ -291,18 +336,28 @@ Add to the `scripts` block:
 - [ ] **Step 8: Run the tests**
 
 Run: `npm test`
-Expected: all six pass.
+Expected: all eight pass.
 
-Three of these are gates rather than ordinary tests. If any fails, **stop and report rather
-than working around it** — each one invalidates part of the design:
+**These assertions were already run against `steward-dev` on 2026-08-03 through the
+Supabase management API**, and the results are recorded in
+`docs/superpowers/specs/2026-08-03-platform-verification-findings.md`. Postgres is 17.0.6,
+`NULLS NOT DISTINCT` behaves correctly, plain `UNIQUE` exhibits the null trap as predicted,
+the Supabase roles exist, `ltree` is available, and `postgres` carries `BYPASSRLS`. This
+task re-establishes those facts as standing tests so a future platform change is caught
+rather than assumed away.
 
-- *Postgres version below 15* — `NULLS NOT DISTINCT` is unavailable, and the holdings
-  uniqueness constraint in the inventory core plan cannot work as specified.
-- *`force row level security` unsupported* — the spec's claim of two independent security
-  layers cannot hold, because `security definer` functions run as owner and owners are
-  otherwise exempt.
+One assumption was **refuted** during that run and the design has already been corrected:
+`FORCE ROW LEVEL SECURITY` does not constrain a `BYPASSRLS` role, so `security definer`
+functions are not backstopped by RLS. Their own checks are the sole gate on that path.
+
+If any of these now fails, **stop and report rather than working around it**:
+
+- *Postgres below 15* — the holdings uniqueness constraint cannot work as specified.
 - *Connecting role cannot bypass RLS* — the seeding strategy in every later task needs
-  rewriting first. The comment in that test explains the correct alternative.
+  rewriting first. That test's comment explains the correct alternative.
+- *The BYPASSRLS probe returns 0* — the platform has changed in a way that would allow
+  genuine layering. A welcome change, but the security model should be revisited
+  deliberately rather than drifted into.
 
 - [ ] **Step 9: Commit**
 
@@ -1646,6 +1701,26 @@ describe('security invariants across all objects', () => {
           and data_type = 'timestamp without time zone'
       `);
       expect(rows).toEqual([]);
+    });
+  });
+
+  it('has a scope-violation test for every security definer function', async () => {
+    // Because security definer functions bypass RLS entirely, their own
+    // checks are the only gate on that path. Every function accepting an
+    // entity identifier therefore needs a test proving a caller from one
+    // scope cannot act on another scope's data by passing its identifiers.
+    // This gate lists the functions requiring such coverage; keep the
+    // expected array in step with the tests actually written.
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select p.proname
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.prosecdef
+        order by p.proname
+      `);
+      const covered = ['assign_role', 'begin_owner_elevation', 'create_location'];
+      expect(rows.map((r) => r.proname)).toEqual(covered);
     });
   });
 

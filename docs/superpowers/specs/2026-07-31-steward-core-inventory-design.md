@@ -145,22 +145,45 @@ RLS enabled on every table without exception. Policies scope on organisation fir
 site, then department, then role. Even if a function contained a bug, RLS still constrains
 which rows the session may touch.
 
-RLS is not the only check. Permission is verified in the function and enforced again by
-RLS, and both must pass. This is the direct answer to the concern that RLS is a single
-point of failure: it is the last line, not the only one.
+**RLS and function checks guard two different paths, not one path twice.** An earlier
+draft of this document claimed they stack — that a bug in a function would still be caught
+by RLS. Verification against the live database (recorded in
+`2026-08-03-platform-verification-findings.md`) refuted this. On Supabase the `postgres`
+role carries `BYPASSRLS`, and `BYPASSRLS` takes precedence over `FORCE ROW LEVEL SECURITY`.
+A table with RLS enabled, forced, and carrying no policies at all still returned its rows
+to `postgres`. Since `security definer` functions execute as their owner, those functions
+bypass RLS entirely.
 
-**Ownership separation is what makes that second layer real.** A table's owner is exempt
-from RLS on that table unless `FORCE ROW LEVEL SECURITY` is set, and `security definer`
-functions execute as their owner. If tables and functions share an owner — the default
-outcome of running migrations as a single role — then every function runs with RLS
-effectively switched off, and the claim of two independent layers is false.
+The accurate model:
 
-- Tables are owned by a role distinct from the role owning the `security definer`
-  functions.
-- `ALTER TABLE ... FORCE ROW LEVEL SECURITY` on every table, so even the owning role is
-  subject to policy.
-- Functions that must legitimately act across scopes do so through individually reasoned
-  and reviewed exceptions, never as an ambient consequence of running as owner.
+| Path | Executes as | Guarded by |
+|---|---|---|
+| Direct table access through the Data API | `authenticated` / `anon` | RLS policies |
+| `security definer` functions | `postgres` (`BYPASSRLS`) | The function's own checks |
+
+Both paths are guarded; neither backstops the other. RLS is still essential — it is the
+only barrier between a publicly distributed anonymous key and the tables, which is by far
+the larger attack surface.
+
+**The consequence is that Section 5.11's parameter rules become load-bearing rather than
+defence in depth.** Inside a function there is no second net: deriving the acting user from
+`auth.uid()`, deriving the organisation from membership, and validating every entity
+identifier against the caller's scope are the only protection on that path. This makes two
+things mandatory:
+
+- Every `security definer` function that accepts an entity identifier has an explicit test
+  proving a caller from one scope cannot act on another scope's data by passing its
+  identifiers.
+- Functions stay few and narrow. Each one is a doorway whose only lock is its own code.
+
+`FORCE ROW LEVEL SECURITY` is still applied to every table. It costs nothing and does
+constrain any future role that lacks `BYPASSRLS`.
+
+An alternative was considered and rejected: owning the functions with a dedicated role
+lacking `BYPASSRLS` would make them subject to policy and restore genuine stacking. It
+would require policies targeting that role alongside `authenticated`, explicit table grants
+for every function, and an arrangement that works against the platform's own design. The
+added failure modes outweigh a second net that correct function code does not need.
 
 Enforcement is automated. A test queries the system catalogue and fails the build if any
 table lacks RLS or lacks forced RLS.
@@ -608,9 +631,14 @@ configurable, and discovery visibility is itself a permission that can be withhe
 
 ### 7.4 Enforced in two independent places
 
-The database function checks permission before acting. RLS constrains which rows the
-session may see or touch regardless of what any function does. Both must pass; a mistake
-in one is caught by the other.
+The database function checks permission before acting. RLS constrains which rows a session
+may see or touch when it reaches the tables directly through the Data API.
+
+These are two doors with a lock each, not two locks on one door — see Section 5.3. A
+mistake in a function is *not* caught by RLS, because `security definer` functions run as a
+role that bypasses it. That is why every function derives the acting user and organisation
+rather than accepting them, validates every identifier against the caller's scope, and
+carries a test proving a caller from one scope cannot act on another's.
 
 ### 7.5 No privilege escalation
 
