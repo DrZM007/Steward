@@ -50,7 +50,7 @@ export async function asUser<T>(
   try {
     return await fn();
   } finally {
-    await client.query('set local role postgres');
+    await resetRole(client);
   }
 }
 
@@ -66,6 +66,47 @@ export async function asAnon<T>(
   try {
     return await fn();
   } finally {
+    await resetRole(client);
+  }
+}
+
+/**
+ * Restores the postgres role, tolerating an aborted transaction.
+ *
+ * If the caller's work raised, the transaction is poisoned and every further
+ * statement fails until rollback. Swallowing that here keeps the original
+ * assertion failure visible instead of masking it with a role-reset error.
+ */
+async function resetRole(client: PoolClient): Promise<void> {
+  try {
     await client.query('set local role postgres');
+  } catch {
+    // Transaction already aborted; withRollback will clean up.
+  }
+}
+
+/**
+ * Runs a statement that is expected to be rejected, and returns the error.
+ *
+ * Wrapped in a savepoint so the failure does not poison the surrounding
+ * transaction — without this, the first denial assertion in a test makes
+ * every later statement fail with "current transaction is aborted".
+ *
+ * Returns null if the statement unexpectedly succeeded, which callers should
+ * treat as a test failure.
+ */
+export async function expectRejection(
+  client: PoolClient,
+  sql: string,
+  params: unknown[] = [],
+): Promise<Error | null> {
+  await client.query('savepoint probe');
+  try {
+    await client.query(sql, params);
+    await client.query('release savepoint probe');
+    return null;
+  } catch (error) {
+    await client.query('rollback to savepoint probe');
+    return error as Error;
   }
 }
