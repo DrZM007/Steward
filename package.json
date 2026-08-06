@@ -5,12 +5,20 @@
   "description": "Multi-site inventory management for clinical research organisations",
   "type": "module",
   "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
     "db:link": "supabase link",
     "db:diff": "supabase db diff",
     "db:push": "supabase db push",
     "db:reset": "supabase db reset"
   },
   "devDependencies": {
-    "supabase": "^2.0.0"
+    "@types/node": "^22.20.1",
+    "@types/pg": "^8.20.4",
+    "dotenv": "^17.4.2",
+    "pg": "^8.22.0",
+    "supabase": "^2.0.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
   }
 }
