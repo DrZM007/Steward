@@ -46,6 +46,59 @@ describe('structural invariants', () => {
     });
   });
 
+  it('grants client roles nothing beyond SELECT on any table', async () => {
+    // RLS does NOT apply to TRUNCATE. On 2026-08-16 `authenticated` held
+    // TRUNCATE, TRIGGER and REFERENCES on every table from Supabase's
+    // platform defaults, and an ordinary user could destroy locations and
+    // roles across every organisation. Privileges were the only possible
+    // control and they were wrong.
+    //
+    // TRIGGER would also let a user attach chosen code to a table, and
+    // REFERENCES lets foreign keys reveal the existence of unreadable rows.
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select table_name || ' / ' || grantee || ' / ' || privilege_type as grant_found
+        from information_schema.role_table_grants
+        where table_schema = 'public'
+          and grantee in ('anon','authenticated')
+          and privilege_type <> 'SELECT'
+        order by 1
+      `);
+      expect(rows.map((r) => r.grant_found)).toEqual([]);
+    });
+  });
+
+  it('grants anon nothing at all on any table', async () => {
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select table_name || ' / ' || privilege_type as grant_found
+        from information_schema.role_table_grants
+        where table_schema = 'public' and grantee = 'anon'
+        order by 1
+      `);
+      expect(rows.map((r) => r.grant_found)).toEqual([]);
+    });
+  });
+
+  it('protects every append-only table against TRUNCATE by trigger', async () => {
+    // A row-level DELETE trigger does not fire on TRUNCATE, so an append-only
+    // table needs a statement-level trigger as well or the whole trail can be
+    // erased in one statement.
+    await withRollback(async (client) => {
+      const appendOnly = ['audit_log'];
+      const { rows } = await client.query(
+        `select c.relname, t.tgname
+         from pg_trigger t
+         join pg_class c on c.oid = t.tgrelid
+         where c.relname = any($1) and not t.tgisinternal
+           and (t.tgtype & 32) <> 0`,
+        [appendOnly],
+      );
+      const covered = new Set(rows.map((r) => r.relname));
+      expect([...appendOnly].filter((t) => !covered.has(t))).toEqual([]);
+    });
+  });
+
   it('pins search_path on every security definer function', async () => {
     await withRollback(async (client) => {
       const { rows } = await client.query(`

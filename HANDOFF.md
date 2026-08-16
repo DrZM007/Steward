@@ -365,14 +365,18 @@ one question and must get one answer.
 
 ## 12. Next action
 
-Start **Task 5** of the foundation plan: the append-only audit log, plus
-`tests/foundation/audit.test.ts`.
+**Task 5 (audit log) is complete** — 87 tests passing, three adversarial review passes
+recorded in `docs/superpowers/specs/2026-08-16-audit-and-privilege-review.md`. One critical
+vulnerability was found there and fixed: `authenticated` held TRUNCATE on every table and
+could destroy locations and roles across all organisations. **RLS does not apply to
+TRUNCATE** — privileges were the only possible control and they were wrong.
 
-Build it with section 11 in mind — `entity_table` stays `text`, add a nullable `module`
-column, and treat `write_audit`'s grant and signature as part of the future module
-boundary contract.
+Start **Task 6** (remaining structural gates), then **Task 7** (owner tier with
+break-glass).
 
-Then Task 6 (remaining structural gates) and Task 7 (owner tier with break-glass).
+**Task 7's first step is replacing `steward_private.is_platform_owner_safe()`**, which
+currently hard-codes `false` because `platform_owners` does not exist yet. Until it is
+replaced, `audit_log.is_owner_action` is always false and cannot be trusted.
 **Then the modularity design pass, before the inventory core.**
 
 Write the failing test first, confirm it fails, then the migration, then
