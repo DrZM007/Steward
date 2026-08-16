@@ -33,8 +33,8 @@ The Author's authorship covers, without limitation:
 - The data model, including the location hierarchy, the tracking-mode design for
   quantity, batch and serial stock, and the ledger-as-truth principle
 - The regulatory posture, including the decision that no patient data is ever stored
-- The usability constraints, including the requirement that the system carry complexity
-  so that staff with basic computer literacy do not have to
+- The usability constraints, including the requirement that the system absorb technical
+  complexity rather than pushing it onto staff with basic computer literacy
 - The staged delivery plan and all specification and review documents in `docs/`
 
 ---
