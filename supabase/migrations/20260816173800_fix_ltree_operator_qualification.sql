@@ -1,3 +1,8 @@
+-- Steward — Multi-Site Inventory Management System
+-- Created by Dr Ziyaad Moolla
+-- Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.
+-- Proprietary. Unauthorised use, reproduction, or distribution is prohibited.
+
 -- Fix: ltree operators must be schema-qualified under search_path = ''.
 --
 -- Pinning search_path to '' is required on every security definer function,

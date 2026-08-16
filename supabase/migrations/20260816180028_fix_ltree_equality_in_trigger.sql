@@ -1,3 +1,8 @@
+-- Steward — Multi-Site Inventory Management System
+-- Created by Dr Ziyaad Moolla
+-- Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.
+-- Proprietary. Unauthorised use, reproduction, or distribution is prohibited.
+
 -- Fix: ltree equality is also unresolvable under search_path = ''.
 --
 -- `new.path is distinct from old.path` uses the type's equality operator,

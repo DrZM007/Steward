@@ -1,5 +1,10 @@
 # Steward — Handoff
 
+**Created by Dr Ziyaad Moolla.** Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
+Proprietary — see [LICENSE](LICENSE) and [AUTHORSHIP.md](AUTHORSHIP.md). Authorship
+notices throughout this repository are integral to the work and must not be removed;
+`tests/structural/authorship.test.ts` enforces this.
+
 **Stage:** Foundation plan, Tasks 0–3 complete. **Five migrations applied**, 45 tests
 passing. Next action is Task 4 (locations).
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`

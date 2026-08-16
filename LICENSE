@@ -1,0 +1,156 @@
+PROPRIETARY SOFTWARE LICENCE
+
+Steward — Multi-Site Inventory Management System
+
+Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
+
+═══════════════════════════════════════════════════════════════════════════════
+1. OWNERSHIP
+═══════════════════════════════════════════════════════════════════════════════
+
+This software, including all source code, database schemas, migrations, tests,
+documentation, design specifications, architecture, data models, user interface
+designs, and all associated materials (collectively, "the Software"), is the
+exclusive property of Dr Ziyaad Moolla ("the Author").
+
+The Software is protected by copyright law and international treaties.
+Unauthorised reproduction or distribution of the Software, or any portion of
+it, may result in severe civil and criminal penalties, and will be prosecuted
+to the maximum extent possible under law.
+
+═══════════════════════════════════════════════════════════════════════════════
+2. NO LICENCE GRANTED
+═══════════════════════════════════════════════════════════════════════════════
+
+NO LICENCE, RIGHT, OR PERMISSION OF ANY KIND IS GRANTED BY DEFAULT.
+
+Possession of, or access to, the Software does not confer any right to use,
+copy, modify, merge, publish, distribute, sublicense, sell, or create
+derivative works from it.
+
+Any use of the Software requires a separate written licence agreement signed by
+the Author. Absent such an agreement, all rights are reserved and no use is
+permitted.
+
+═══════════════════════════════════════════════════════════════════════════════
+3. PROHIBITED WITHOUT WRITTEN AUTHORISATION
+═══════════════════════════════════════════════════════════════════════════════
+
+Without prior written authorisation from the Author, no person or entity may:
+
+  (a) use the Software, in whole or in part, for any purpose, whether
+      commercial, internal, educational, or otherwise;
+
+  (b) copy, reproduce, or duplicate the Software or any portion of it;
+
+  (c) modify, adapt, translate, or create derivative works based on the
+      Software;
+
+  (d) distribute, publish, transmit, sublicense, lease, rent, lend, or sell
+      the Software or provide it to any third party;
+
+  (e) host, deploy, or operate the Software, including offering it as a
+      service to any third party;
+
+  (f) reverse engineer, decompile, or disassemble the Software, except to the
+      extent such restriction is expressly prohibited by applicable law;
+
+  (g) remove, obscure, alter, or circumvent any copyright notice, authorship
+      attribution, licence notice, or proprietary marking contained in the
+      Software;
+
+  (h) reproduce, adapt, or reimplement the Software's architecture, database
+      schema, data model, security model, or design documentation in any other
+      software, whether or not the original code is used;
+
+  (i) use the Software, its design, or its documentation to train, fine-tune,
+      or otherwise develop any machine learning model or automated system;
+
+  (j) use the Author's name, or the name "Steward" as applied to this
+      Software, in any manner without written permission.
+
+═══════════════════════════════════════════════════════════════════════════════
+4. AUTHORSHIP ATTRIBUTION
+═══════════════════════════════════════════════════════════════════════════════
+
+Authorship notices and attribution marks throughout the Software are integral
+to it and are protected under this licence and under applicable copyright law,
+including moral rights of attribution.
+
+Removal, alteration, obscuring, or circumvention of any authorship notice is a
+material breach of this licence and terminates any rights that may have been
+granted, immediately and without notice.
+
+Automated tests within the Software verify the presence of these notices. Any
+modification that disables, weakens, or removes those tests constitutes a
+breach of this clause.
+
+═══════════════════════════════════════════════════════════════════════════════
+5. CONFIDENTIALITY
+═══════════════════════════════════════════════════════════════════════════════
+
+The Software, including its source code, architecture, design specifications,
+security model, and all accompanying documentation, constitutes confidential
+and proprietary information of the Author.
+
+Any person or entity granted access must maintain it in strict confidence and
+must not disclose it to any third party without prior written consent from the
+Author.
+
+═══════════════════════════════════════════════════════════════════════════════
+6. NO WARRANTY
+═══════════════════════════════════════════════════════════════════════════════
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE, AND NON-INFRINGEMENT.
+
+The Author makes no representation that the Software is fit for use in any
+regulated environment, and does not certify it as compliant with any
+regulatory, clinical, pharmaceutical, or quality standard. Any party deploying
+the Software is solely responsible for validation, regulatory compliance, and
+obtaining any required approvals or sign-off.
+
+═══════════════════════════════════════════════════════════════════════════════
+7. LIMITATION OF LIABILITY
+═══════════════════════════════════════════════════════════════════════════════
+
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM,
+OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+This includes, without limitation, any direct, indirect, incidental, special,
+exemplary, or consequential damages; loss of data; loss of profits; business
+interruption; regulatory penalty; or any loss arising from reliance on
+inventory records maintained by the Software.
+
+═══════════════════════════════════════════════════════════════════════════════
+8. TERMINATION
+═══════════════════════════════════════════════════════════════════════════════
+
+Any breach of this licence terminates all rights immediately and without
+notice. Upon termination, all copies of the Software must be destroyed and
+written confirmation of destruction provided to the Author on request.
+
+═══════════════════════════════════════════════════════════════════════════════
+9. GOVERNING LAW
+═══════════════════════════════════════════════════════════════════════════════
+
+This licence is governed by the laws of the Republic of South Africa. Any
+dispute arising under it is subject to the exclusive jurisdiction of the South
+African courts.
+
+═══════════════════════════════════════════════════════════════════════════════
+10. CONTACT
+═══════════════════════════════════════════════════════════════════════════════
+
+Licensing enquiries, permission requests, and all other matters concerning this
+Software should be directed to the Author.
+
+Dr Ziyaad Moolla
+
+═══════════════════════════════════════════════════════════════════════════════
+
+Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
+Unauthorised use, reproduction, or distribution is prohibited.

@@ -1,3 +1,11 @@
+/**
+ * Steward — Multi-Site Inventory Management System
+ * Created by Dr Ziyaad Moolla
+ *
+ * Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.
+ * Proprietary. Unauthorised use, reproduction, or distribution is prohibited.
+ */
+
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({

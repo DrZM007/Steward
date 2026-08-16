@@ -1,3 +1,8 @@
+-- Steward — Multi-Site Inventory Management System
+-- Created by Dr Ziyaad Moolla
+-- Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.
+-- Proprietary. Unauthorised use, reproduction, or distribution is prohibited.
+
 -- Organisations and membership: the tenancy root.
 --
 -- Single-tenant in behaviour, multi-tenant in shape. Every table from here on

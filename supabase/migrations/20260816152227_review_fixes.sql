@@ -1,3 +1,8 @@
+-- Steward — Multi-Site Inventory Management System
+-- Created by Dr Ziyaad Moolla
+-- Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.
+-- Proprietary. Unauthorised use, reproduction, or distribution is prohibited.
+
 -- Fixes for the five defects found by the 2026-08-07 implementation review.
 -- See docs/superpowers/specs/2026-08-07-implementation-review.md
 
