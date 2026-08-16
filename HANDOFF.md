@@ -280,11 +280,95 @@ scheduled report delivery by email.
 
 ---
 
-## 11. Next action
+## 11. Modularity — decided direction, not yet designed
 
-Start **Task 4** of the foundation plan: the location hierarchy
-(ltree tree, reparenting trigger, per-site timezone, subtree rollup) plus
-`tests/foundation/locations.test.ts`.
+**Raised by the author 2026-08-16. Decision taken: proceed as recommended below.**
 
-Write the failing test first, confirm it fails, then the migrations, then
-`npx supabase db push`, then the tests, then commit. The plan spells out every step.
+### The idea
+
+Split the system into an inventory core plus **capability modules** that an organisation
+installs only if it needs them. The overall manager stays central; areas such as Lab or
+Pharmacy become modules that can stand alone or integrate. Not every business needs every
+module, and some will need modules not yet built.
+
+### Why it is stronger than it first appears
+
+"Cold chain in a lab" and "cold chain in a butcher" are the same problem: monitored
+storage with temperature limits, excursions, and stock that becomes unusable when limits
+are breached. The domain vocabulary differs; the mechanics do not. The same holds for
+controlled-substance registers versus firearms or precious-metals registers — dual
+custody, sequential numbering, reconciliation. These are reusable **capabilities**, not
+industry features.
+
+### Why it strengthens the SaaS path
+
+A clinical-research-only product has a small market and a long sales cycle. An inventory
+core with pluggable capability modules sells to labs, pharmacies, butchers, breweries and
+workshops from one codebase, with each customer paying for what they switch on. That is a
+materially better business than a single-vertical product.
+
+### The honest problem
+
+Modularity is an architectural change, not a feature. It has to be designed in from the
+schema up: module registration, per-organisation enablement, module-owned tables and
+permission keys, and explicit rules about what a module may and may not touch.
+Retrofitting it after the inventory core, procurement and warehouse operations exist means
+unpicking all three. Same class of decision as multi-tenancy, which was built in from the
+first migration precisely because retrofitting is horrible.
+
+### What the foundation already anticipates
+
+Most of it, which is why this is recoverable rather than a rewrite:
+
+- Organisations and per-organisation scoping
+- Locations as an arbitrary tree, not a fixed site/department pair
+- Roles composed from permission keys rather than hard-coded
+- Configurable reason codes
+- Validated custom attributes on items and movements
+
+**Real gaps to close in the modularity pass:**
+
+1. `permission_key` is a fixed Postgres enum. A module cannot extend it.
+2. No module registry, and no per-organisation enablement.
+3. Nothing defines the boundary a module may not cross.
+
+### Agreed sequencing
+
+Finish the foundation (Tasks 5–7: audit log, structural gates, owner tier — small and
+nearly done), **then** a focused modularity design pass **before** the inventory core.
+That is the last cheap moment: the core is where module boundaries actually get tested,
+and it has not been built yet. Doing the pass earlier would strand Task 4's work
+mid-flight.
+
+### Decision already taken — module events share the central audit log
+
+**Module-specific events write to the central audit log, not to per-module logs.** The
+author's reasoning: modules are meant to integrate into the whole, not sit beside it. A
+fragmented audit trail is the worse failure in a regulated setting — an inspector asks
+one question and must get one answer.
+
+**Consequences for Task 5, which builds the audit log:**
+
+- `audit_log.entity_table` must accommodate module-owned tables, so it stays `text` rather
+  than becoming an enum.
+- A nullable `module` column identifying the writing module, null for core events.
+- `write_audit` must remain callable by module functions, so its grant and signature are
+  part of the module boundary contract rather than an internal detail.
+- The append-only trigger applies to module writes identically. No module may be exempt.
+
+---
+
+## 12. Next action
+
+Start **Task 5** of the foundation plan: the append-only audit log, plus
+`tests/foundation/audit.test.ts`.
+
+Build it with section 11 in mind — `entity_table` stays `text`, add a nullable `module`
+column, and treat `write_audit`'s grant and signature as part of the future module
+boundary contract.
+
+Then Task 6 (remaining structural gates) and Task 7 (owner tier with break-glass).
+**Then the modularity design pass, before the inventory core.**
+
+Write the failing test first, confirm it fails, then the migration, then
+`npx supabase db push --db-url "$STEWARD_DB_URL"`, then the tests, then commit.
