@@ -51,6 +51,17 @@ async function createRole(client: PoolClient, orgId: string, permissions: string
   return rows[0].id as string;
 }
 
+/** Creates a real site. role_assignments.scope_location_id has a foreign key. */
+async function createSite(client: PoolClient, orgId: string) {
+  const id = randomUUID();
+  await client.query(
+    `insert into public.locations (id, org_id, parent_id, kind, name, path, timezone)
+     values ($1, $2, null, 'site', $3, steward_private.uuid_to_label($1)::ltree, 'UTC')`,
+    [id, orgId, `Site ${id.slice(0, 8)}`],
+  );
+  return id;
+}
+
 describe('permissions', () => {
   it('reports a permission the role holds', async () => {
     await withRollback(async (client) => {
@@ -228,10 +239,10 @@ describe('scope and tenancy isolation', () => {
     await withRollback(async (client) => {
       const orgId = randomUUID();
       const admin = randomUUID();
-      const locationId = randomUUID();
       await client.query(`insert into public.organisations (id,name) values ($1,'Org')`, [
         orgId,
       ]);
+      const locationId = await createSite(client, orgId);
       await client.query(
         `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)`,
         [orgId, admin],
@@ -262,10 +273,10 @@ describe('scope and tenancy isolation', () => {
     await withRollback(async (client) => {
       const orgId = randomUUID();
       const admin = randomUUID();
-      const locationId = randomUUID();
       await client.query(`insert into public.organisations (id,name) values ($1,'Org')`, [
         orgId,
       ]);
+      const locationId = await createSite(client, orgId);
       await client.query(
         `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)`,
         [orgId, admin],
