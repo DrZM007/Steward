@@ -217,3 +217,145 @@ describe('permissions', () => {
     });
   });
 });
+
+/**
+ * Regression tests for the 2026-08-07 implementation review. Each covers a
+ * defect that shipped with passing tests, because the original tests did not
+ * ask these questions.
+ */
+describe('scope and tenancy isolation', () => {
+  it('prevents a location-scoped admin granting an organisation-wide role', async () => {
+    await withRollback(async (client) => {
+      const orgId = randomUUID();
+      const admin = randomUUID();
+      const locationId = randomUUID();
+      await client.query(`insert into public.organisations (id,name) values ($1,'Org')`, [
+        orgId,
+      ]);
+      await client.query(
+        `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)`,
+        [orgId, admin],
+      );
+      const roleId = await createRole(client, orgId, ['manage_users', 'receive_stock']);
+      // The admin's authority is confined to one location.
+      await client.query(
+        `insert into public.role_assignments (org_id,user_id,role_id,scope_location_id)
+         values ($1,$2,$3,$4)`,
+        [orgId, admin, roleId, locationId],
+      );
+      const target = await addMember(client, orgId);
+
+      await asUser(client, admin, async () => {
+        // Granting organisation-wide authority from a location-scoped grant
+        // is escalation: a Lab admin must not confer authority over Pharmacy.
+        const error = await expectRejection(
+          client,
+          `select public.assign_role($1,$2,null)`,
+          [target, roleId],
+        );
+        expect(error?.message).toMatch(/cannot grant a scope you do not hold/i);
+      });
+    });
+  });
+
+  it('allows a location-scoped admin to grant at that same location', async () => {
+    await withRollback(async (client) => {
+      const orgId = randomUUID();
+      const admin = randomUUID();
+      const locationId = randomUUID();
+      await client.query(`insert into public.organisations (id,name) values ($1,'Org')`, [
+        orgId,
+      ]);
+      await client.query(
+        `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)`,
+        [orgId, admin],
+      );
+      const roleId = await createRole(client, orgId, ['manage_users', 'receive_stock']);
+      await client.query(
+        `insert into public.role_assignments (org_id,user_id,role_id,scope_location_id)
+         values ($1,$2,$3,$4)`,
+        [orgId, admin, roleId, locationId],
+      );
+      const target = await addMember(client, orgId);
+
+      await asUser(client, admin, async () => {
+        const { rows } = await client.query(`select public.assign_role($1,$2,$3) as id`, [
+          target,
+          roleId,
+          locationId,
+        ]);
+        expect(rows[0].id).toBeTruthy();
+      });
+    });
+  });
+
+  it('rejects a duplicate organisation-wide role assignment', async () => {
+    await withRollback(async (client) => {
+      const { orgId, userId, roleId } = await seedOrgWithRole(client, ['receive_stock']);
+      // scope_location_id is null here. Under a plain UNIQUE constraint nulls
+      // compare distinct, so the duplicate is silently accepted.
+      const error = await expectRejection(
+        client,
+        `insert into public.role_assignments (org_id,user_id,role_id) values ($1,$2,$3)`,
+        [orgId, userId, roleId],
+      );
+      expect(error?.message).toMatch(/duplicate key/i);
+    });
+  });
+
+  it('does not pool permissions across organisations', async () => {
+    await withRollback(async (client) => {
+      const userId = randomUUID();
+      const orgA = randomUUID();
+      const orgB = randomUUID();
+      for (const [orgId, permission] of [
+        [orgA, 'receive_stock'],
+        [orgB, 'manage_users'],
+      ] as const) {
+        await client.query(`insert into public.organisations (id,name) values ($1,'Org')`, [
+          orgId,
+        ]);
+        await client.query(
+          `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)`,
+          [orgId, userId],
+        );
+        const roleId = await createRole(client, orgId, [permission]);
+        await client.query(
+          `insert into public.role_assignments (org_id,user_id,role_id) values ($1,$2,$3)`,
+          [orgId, userId, roleId],
+        );
+      }
+      await asUser(client, userId, async () => {
+        // Which organisation is the caller acting in? Guessing would let a
+        // permission held at one client be exercised at another.
+        const error = await expectRejection(
+          client,
+          `select steward_private.my_permissions()`,
+        );
+        expect(error?.message).toMatch(/more than one organisation/i);
+      });
+    });
+  });
+
+  it('refuses to resolve an organisation for a multi-organisation member', async () => {
+    await withRollback(async (client) => {
+      const userId = randomUUID();
+      for (const orgId of [randomUUID(), randomUUID()]) {
+        await client.query(`insert into public.organisations (id,name) values ($1,'Org')`, [
+          orgId,
+        ]);
+        await client.query(
+          `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)`,
+          [orgId, userId],
+        );
+      }
+      await asUser(client, userId, async () => {
+        const error = await expectRejection(
+          client,
+          `select steward_private.current_org_id()`,
+        );
+        expect(error?.message).toMatch(/more than one organisation/i);
+      });
+    });
+  });
+});

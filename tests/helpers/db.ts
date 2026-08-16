@@ -92,20 +92,28 @@ async function resetRole(client: PoolClient): Promise<void> {
  * transaction — without this, the first denial assertion in a test makes
  * every later statement fail with "current transaction is aborted".
  *
- * Returns null if the statement unexpectedly succeeded, which callers should
- * treat as a test failure.
+ * Throws with a descriptive message if the statement unexpectedly SUCCEEDS.
+ * Returning null instead produced ".toMatch() received undefined", which
+ * says nothing about what actually went wrong — and for security tests, a
+ * statement succeeding when it should be denied is the finding.
  */
 export async function expectRejection(
   client: PoolClient,
   sql: string,
   params: unknown[] = [],
-): Promise<Error | null> {
+): Promise<Error> {
   await client.query('savepoint probe');
   try {
     await client.query(sql, params);
     await client.query('release savepoint probe');
-    return null;
+    throw new Error(
+      `Expected this statement to be rejected, but it succeeded:\n  ${sql.trim()}`,
+    );
   } catch (error) {
+    const message = (error as Error).message;
+    if (message.startsWith('Expected this statement to be rejected')) {
+      throw error;
+    }
     await client.query('rollback to savepoint probe');
     return error as Error;
   }

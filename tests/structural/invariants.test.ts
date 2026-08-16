@@ -1,0 +1,151 @@
+import { describe, it, expect, afterAll } from 'vitest';
+import { pool, withRollback } from '../helpers/db';
+
+afterAll(async () => {
+  await pool.end();
+});
+
+/**
+ * Structural gates asserted across EVERY object, not just the ones a given
+ * task created. Pulled forward from Task 6 of the foundation plan after the
+ * 2026-08-07 implementation review: tasks 2 and 3 shipped a live defect in
+ * the gap between the control being written and the proof being written.
+ *
+ * A failure here names a specific object violating a design invariant. Fix
+ * the object, never the test.
+ */
+describe('structural invariants', () => {
+  it('grants execute to neither anon nor public on any routine', async () => {
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select n.nspname || '.' || p.proname as fn
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('public','steward_private')
+          -- Exclude functions owned by an extension. ltree and pgcrypto
+          -- install dozens of pure helper functions into public that are
+          -- executable by PUBLIC by design; they hold no data and are not
+          -- ours to lock down.
+          and not exists (
+            select 1 from pg_depend d
+            where d.objid = p.oid and d.deptype = 'e'
+          )
+          and (has_function_privilege('anon', p.oid, 'execute')
+            or has_function_privilege('public', p.oid, 'execute'))
+        order by 1
+      `);
+      expect(rows.map((r) => r.fn)).toEqual([]);
+    });
+  });
+
+  it('pins search_path on every security definer function', async () => {
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select n.nspname || '.' || p.proname as fn
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('public','steward_private')
+          and p.prosecdef
+          and (p.proconfig is null
+               or not exists (
+                 select 1 from unnest(p.proconfig) cfg where cfg like 'search_path=%'
+               ))
+        order by 1
+      `);
+      expect(rows.map((r) => r.fn)).toEqual([]);
+    });
+  });
+
+  it('enables and forces RLS on every public table', async () => {
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select c.relname
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind = 'r'
+          and (c.relrowsecurity = false or c.relforcerowsecurity = false)
+        order by 1
+      `);
+      expect(rows.map((r) => r.relname)).toEqual([]);
+    });
+  });
+
+  it('gives every public table an org_id column', async () => {
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select c.relname
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind = 'r'
+          and c.relname <> 'organisations'
+          and not exists (
+            select 1 from information_schema.columns col
+            where col.table_schema = 'public'
+              and col.table_name = c.relname
+              and col.column_name = 'org_id'
+          )
+        order by 1
+      `);
+      expect(rows.map((r) => r.relname)).toEqual([]);
+    });
+  });
+
+  it('uses timestamptz rather than timestamp everywhere', async () => {
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select table_name || '.' || column_name as col
+        from information_schema.columns
+        where table_schema = 'public'
+          and data_type = 'timestamp without time zone'
+        order by 1
+      `);
+      expect(rows.map((r) => r.col)).toEqual([]);
+    });
+  });
+
+  it('accepts no function taking an acting user or organisation parameter', async () => {
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select p.proname
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public'
+          and p.prosecdef
+          and (pg_get_function_arguments(p.oid) ~ 'p_org_id'
+            or pg_get_function_arguments(p.oid) ~ 'p_actor'
+            or pg_get_function_arguments(p.oid) ~ 'p_performed_by')
+        order by 1
+      `);
+      expect(rows.map((r) => r.proname)).toEqual([]);
+    });
+  });
+
+  it('declares every nullable-column unique constraint as NULLS NOT DISTINCT', async () => {
+    await withRollback(async (client) => {
+      // Postgres treats nulls as distinct by default, so a unique constraint
+      // spanning a nullable column silently never fires. This bit the stock
+      // holdings design (caught in review) and then role_assignments (caught
+      // in production code). Asserted globally so it cannot recur.
+      // The NULLS NOT DISTINCT flag lives on pg_index, not pg_constraint.
+      const { rows } = await client.query(`
+        select c.relname || '.' || con.conname as constraint_name
+        from pg_constraint con
+        join pg_class c on c.oid = con.conrelid
+        join pg_namespace n on n.oid = c.relnamespace
+        join pg_index i on i.indexrelid = con.conindid
+        where n.nspname = 'public'
+          and con.contype = 'u'
+          and not i.indnullsnotdistinct
+          and exists (
+            select 1
+            from unnest(con.conkey) as k(attnum)
+            join pg_attribute a
+              on a.attrelid = con.conrelid and a.attnum = k.attnum
+            where not a.attnotnull
+          )
+        order by 1
+      `);
+      expect(rows.map((r) => r.constraint_name)).toEqual([]);
+    });
+  });
+});
