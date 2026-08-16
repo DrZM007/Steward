@@ -1,9 +1,9 @@
 # Steward — Handoff
 
-**Stage:** Foundation plan, Task 0 complete. **Zero migrations written or applied** —
-`supabase/migrations/` is empty. Next action is Task 1.
+**Stage:** Foundation plan, Tasks 0–3 complete. **Five migrations applied**, 45 tests
+passing. Next action is Task 4 (locations).
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-08-06 (supersedes the 2026-08-05 version)
+**Handoff updated:** 2026-08-16 (supersedes the 2026-08-06 version)
 
 ---
 
