@@ -187,10 +187,26 @@ future non-bypassing role.
 - Supabase CLI scaffolded; `supabase init` run; `config.toml` committed.
 - Repo linked to `steward-dev` (link state is gitignored — it is per-developer).
 - `.env` working, verified by live connection.
-- **Task 0 complete: 9 tests, all passing.**
+- **Tasks 0–3 complete. 45 tests passing.** Five migrations applied:
+  extensions and conventions, security defaults, organisations, permissions,
+  review fixes.
+- **Implementation review (2026-08-07)** —
+  `docs/superpowers/specs/2026-08-07-implementation-review.md`. Five defects found in
+  shipped code, one critical and live, all fixed and covered by tests. Read it before
+  writing further SQL; two of the five were failures to apply lessons already written
+  down.
+- **Structural gates pulled forward** from Task 6 into
+  `tests/structural/invariants.test.ts`, and they now run continuously. Tasks 2 and 3
+  shipped a live defect in the gap between a control being written and its proof being
+  written, so the gates no longer wait until the end.
+
+**Operational note — the free tier pauses the project.** `steward-dev` went `INACTIVE`
+after a few idle days and every test failed with `tenant/user … not found` from the
+pooler. It is not a credentials problem. Check project status and restore it. This is
+one of the reasons Pro is a go-live prerequisite.
 
 **Not done:**
-- **Tasks 1–7: nothing written, no migrations, no schema objects.**
+- **Tasks 4–7: locations, audit log, remaining structural gates, owner tier.**
 - Task checkboxes in the plan file are still unchecked, including Task 0's. Reconcile or
   ignore — the tests passing is the real record.
 - `steward-prod` project (blocked on Pro upgrade).
@@ -266,9 +282,9 @@ scheduled report delivery by email.
 
 ## 11. Next action
 
-Start **Task 1** of the foundation plan: extensions and security defaults
-(`0001_extensions_and_conventions.sql`, `0002_security_defaults.sql`) plus
-`tests/structural/security-config.test.ts`.
+Start **Task 4** of the foundation plan: the location hierarchy
+(ltree tree, reparenting trigger, per-site timezone, subtree rollup) plus
+`tests/foundation/locations.test.ts`.
 
 Write the failing test first, confirm it fails, then the migrations, then
 `npx supabase db push`, then the tests, then commit. The plan spells out every step.
