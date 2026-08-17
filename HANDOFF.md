@@ -5,10 +5,11 @@ Proprietary — see [LICENSE](LICENSE) and [AUTHORSHIP.md](AUTHORSHIP.md). Autho
 notices throughout this repository are integral to the work and must not be removed;
 `tests/structural/authorship.test.ts` enforces this.
 
-**Stage:** Foundation plan, Tasks 0–3 complete. **Five migrations applied**, 45 tests
-passing. Next action is Task 4 (locations).
+**Stage:** Foundation plan, Tasks 0–5 complete. **Ten migrations applied**, 87 tests
+passing. Next action is Task 6 (remaining structural gates), then Task 7 (owner tier).
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-08-16 (supersedes the 2026-08-06 version)
+**Handoff updated:** 2026-08-16 (supersedes the 2026-08-06 version). Header kept in
+step with the commit log — check it against `git log --oneline` if in doubt.
 
 ---
 

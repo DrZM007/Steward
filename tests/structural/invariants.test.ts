@@ -164,6 +164,35 @@ describe('structural invariants', () => {
     });
   });
 
+  it('has a scope-violation test for every security definer function in public', async () => {
+    // security definer functions bypass RLS entirely, so their own checks are
+    // the ONLY gate on that path — there is no second net. Every one that
+    // accepts an entity identifier therefore needs a test proving a caller
+    // from one scope cannot act on another scope's data by passing its
+    // identifiers.
+    //
+    // This gate lists the functions requiring such coverage. When a new
+    // security definer function is added to public, this test fails until the
+    // corresponding cross-scope rejection test is written and the name added
+    // here in the same commit.
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select p.proname
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public'
+          and p.prosecdef
+          -- Only functions that accept arguments can be handed an identifier
+          -- belonging to another scope. This also excludes Supabase's own
+          -- rls_auto_enable event-trigger function, which takes none.
+          and p.pronargs > 0
+        order by p.proname
+      `);
+      const covered = ['assign_role', 'create_location'];
+      expect(rows.map((r) => r.proname)).toEqual(covered);
+    });
+  });
+
   it('accepts no function taking an acting user or organisation parameter', async () => {
     await withRollback(async (client) => {
       const { rows } = await client.query(`
