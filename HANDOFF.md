@@ -5,8 +5,10 @@ Proprietary — see [LICENSE](LICENSE) and [AUTHORSHIP.md](AUTHORSHIP.md). Autho
 notices throughout this repository are integral to the work and must not be removed;
 `tests/structural/authorship.test.ts` enforces this.
 
-**Stage:** Foundation plan, Tasks 0–5 complete. **Ten migrations applied**, 87 tests
-passing. Next action is Task 6 (remaining structural gates), then Task 7 (owner tier).
+**Stage:** **Foundation complete** — Tasks 0–7, eleven migrations, 105 tests passing.
+Next action is reviewing the platform and modularity design
+(`docs/superpowers/specs/2026-08-17-platform-and-modularity-design.md`), then building the
+module framework and the cold chain module together.
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
 **Handoff updated:** 2026-08-16 (supersedes the 2026-08-06 version). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
@@ -286,7 +288,7 @@ scheduled report delivery by email.
 
 ---
 
-## 11. Modularity — decided direction, not yet designed
+## 11. Modularity — designed, pending review
 
 **Raised by the author 2026-08-16. Decision taken: proceed as recommended below.**
 
@@ -337,6 +339,37 @@ Most of it, which is why this is recoverable rather than a rewrite:
 1. `permission_key` is a fixed Postgres enum. A module cannot extend it.
 2. No module registry, and no per-organisation enablement.
 3. Nothing defines the boundary a module may not cross.
+
+### Decisions taken 2026-08-17
+
+Scope widened: Steward is to be the only inventory system an organisation of any size
+needs — multi-purpose, future-proof, personalisable per customer.
+
+- **Capabilities, not verticals.** Cold chain in a lab and cold chain in a butcher are the
+  same mechanics. A vertical is a configuration of capabilities, so entering a new industry
+  is usually configuration rather than development.
+- **First module: cold chain**, built alongside the framework. A framework with no consumer
+  is usually wrong in ways only a real module reveals.
+- **Module enablement by the platform owner after purchase.** Keeps commercial control
+  while there is no billing system, and makes enablement an audited owner-tier action.
+- **Private modules per organisation** are supported, which is what makes bespoke work for
+  a single customer real.
+- **Storage devices hold contents flat**, with device properties (type, capacity,
+  temperature range, notes). Shelf-level precision remains available through the location
+  tree if a customer needs it.
+- **Printing both ways:** browser print for everyday lists, server PDF with a verifiable
+  reference for anything official.
+- **Notifications:** one engine, pluggable channel adapters, preferences per user and per
+  event type. In-app first; email, SMS and push are adapters.
+- **Scale target 10 million stock records.** No artificial limits anywhere; every limit is
+  configuration with a default.
+- **Authorship in four layers:** database comments and a provenance table, discreet output
+  marks (a small ZM monogram on PDFs, a provenance line in CSVs), canary markers, and
+  build/runtime marks. All tripwire-tested.
+- **Review regime, three passes:** design review before code, implementation review against
+  spec, then an adversarial pass on the live database with fresh eyes. Pass 3 is not
+  optional — the critical TRUNCATE vulnerability was invisible in passes 1 and 2.
+- **Interface and manuals are a separate document**, written after the module design.
 
 ### Agreed sequencing
 
