@@ -188,7 +188,7 @@ describe('structural invariants', () => {
           and p.pronargs > 0
         order by p.proname
       `);
-      const covered = ['assign_role', 'create_location'];
+      const covered = ['assign_role', 'begin_owner_elevation', 'create_location'];
       expect(rows.map((r) => r.proname)).toEqual(covered);
     });
   });
@@ -206,7 +206,21 @@ describe('structural invariants', () => {
             or pg_get_function_arguments(p.oid) ~ 'p_performed_by')
         order by 1
       `);
-      expect(rows.map((r) => r.proname)).toEqual([]);
+
+      // One documented exception, and only one.
+      //
+      // begin_owner_elevation must take p_org_id because a platform owner
+      // entering an organisation is by definition NOT a member of it, so
+      // there is no membership to derive it from. The rule it breaks —
+      // "never trust a caller-supplied organisation" — is replaced by a
+      // stricter one: the caller must be in steward_private.platform_owners,
+      // a table no client role can read or write. The actor is still derived
+      // from auth.uid() and never accepted.
+      //
+      // Renaming the parameter to slip past this gate would be the wrong
+      // fix. Any addition to this list needs the same standard of argument.
+      const allowed = ['begin_owner_elevation'];
+      expect(rows.map((r) => r.proname)).toEqual(allowed);
     });
   });
 
