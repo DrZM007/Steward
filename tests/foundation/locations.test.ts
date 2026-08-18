@@ -130,14 +130,21 @@ describe('locations', () => {
         foreignSite = r.rows[0].id;
       });
       await asUser(client, a.userId, async () => {
-        // security definer functions bypass RLS, so this check inside the
-        // function is the only thing preventing a cross-tenant graft.
+        // security definer functions bypass RLS, so the checks inside the
+        // function are the only thing preventing a cross-tenant graft.
+        //
+        // Refused at the permission gate rather than the parent lookup:
+        // since the 2026-08-18 fix, has_permission returns false for a
+        // location outside the caller's organisation, so create_location
+        // never reaches the lookup. That is the better outcome — the older
+        // "parent location not found in this organisation" message revealed
+        // whether the foreign identifier corresponded to a real location.
         const error = await expectRejection(
           client,
           `select public.create_location($1,'department','Sneaky',null)`,
           [foreignSite],
         );
-        expect(error.message).toMatch(/parent location not found/i);
+        expect(error.message).toMatch(/not permitted|parent location not found/i);
       });
     });
   });
@@ -277,6 +284,65 @@ describe('locations', () => {
     });
   });
 
+  it('does not grant an organisation-wide permission over another organisation location', async () => {
+    await withRollback(async (client) => {
+      // Found by adversarial probe 2026-08-17. has_permission short-circuited
+      // on `scope_location_id is null`, so an organisation-wide holder
+      // returned true for ANY location id — including another
+      // organisation's, and including one that does not exist.
+      //
+      // Latent rather than exploited: no shipped function used it as the sole
+      // location gate. It would have become critical the moment the inventory
+      // core called has_permission('issue_stock', location_id).
+      const a = await seedWith(client, ['manage_locations', 'issue_stock']);
+      const b = await seedWith(client, ['manage_locations']);
+
+      let foreignLocation = '';
+      await asUser(client, b.userId, async () => {
+        const r = await client.query(
+          `select public.create_location(null,'site','B Site','UTC') as id`,
+        );
+        foreignLocation = r.rows[0].id;
+      });
+
+      await asUser(client, a.userId, async () => {
+        const foreign = await client.query(
+          `select steward_private.has_permission('issue_stock',$1) as ok`,
+          [foreignLocation],
+        );
+        expect(foreign.rows[0].ok).toBe(false);
+
+        const nonexistent = await client.query(
+          `select steward_private.has_permission('issue_stock',$1) as ok`,
+          [randomUUID()],
+        );
+        expect(nonexistent.rows[0].ok).toBe(false);
+      });
+    });
+  });
+
+  it('still grants an organisation-wide permission within its own organisation', async () => {
+    await withRollback(async (client) => {
+      // The fix must not break the ordinary case.
+      const { userId } = await seedWith(client, ['manage_locations', 'issue_stock']);
+      await asUser(client, userId, async () => {
+        const site = await client.query(
+          `select public.create_location(null,'site','Main','UTC') as id`,
+        );
+        const own = await client.query(
+          `select steward_private.has_permission('issue_stock',$1) as ok`,
+          [site.rows[0].id],
+        );
+        expect(own.rows[0].ok).toBe(true);
+
+        const anywhere = await client.query(
+          `select steward_private.has_permission('issue_stock') as ok`,
+        );
+        expect(anywhere.rows[0].ok).toBe(true);
+      });
+    });
+  });
+
   it('does not grant a department-scoped permission over its sibling', async () => {
     await withRollback(async (client) => {
       const { orgId, userId } = await seedWith(client, ['manage_locations']);
@@ -321,6 +387,60 @@ describe('locations', () => {
           [pharmacyId],
         );
         expect(atPharmacy.rows[0].ok).toBe(false);
+      });
+    });
+  });
+
+  it('denies an organisation-wide permission at another organisation location', async () => {
+    await withRollback(async (client) => {
+      // Found by adversarial probe 2026-08-17. An org-wide assignment has a
+      // null scope_location_id, and the check short-circuited on that before
+      // looking at the target location at all — so has_permission returned
+      // true for ANY location id, including another organisation's.
+      //
+      // Harmless only while no function authorises on location alone. The
+      // inventory core's movement functions will do exactly that.
+      const a = await seedWith(client, ['manage_locations', 'issue_stock']);
+      const b = await seedWith(client, ['manage_locations']);
+      let foreignSite = '';
+      await asUser(client, b.userId, async () => {
+        foreignSite = (
+          await client.query(`select public.create_location(null,'site','B','UTC') as id`)
+        ).rows[0].id;
+      });
+      await asUser(client, a.userId, async () => {
+        const { rows } = await client.query(
+          `select steward_private.has_permission('issue_stock',$1) as ok`,
+          [foreignSite],
+        );
+        expect(rows[0].ok).toBe(false);
+      });
+    });
+  });
+
+  it('denies an organisation-wide permission at a location that does not exist', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ['issue_stock']);
+      await asUser(client, userId, async () => {
+        const { rows } = await client.query(
+          `select steward_private.has_permission('issue_stock',$1) as ok`,
+          [randomUUID()],
+        );
+        expect(rows[0].ok).toBe(false);
+      });
+    });
+  });
+
+  it('still grants an organisation-wide permission with no location given', async () => {
+    await withRollback(async (client) => {
+      // The fix must not break the ordinary case: asking "may I do this
+      // anywhere at all" with no location.
+      const { userId } = await seedWith(client, ['issue_stock']);
+      await asUser(client, userId, async () => {
+        const { rows } = await client.query(
+          `select steward_private.has_permission('issue_stock') as ok`,
+        );
+        expect(rows[0].ok).toBe(true);
       });
     });
   });

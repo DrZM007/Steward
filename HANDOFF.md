@@ -5,12 +5,16 @@ Proprietary — see [LICENSE](LICENSE) and [AUTHORSHIP.md](AUTHORSHIP.md). Autho
 notices throughout this repository are integral to the work and must not be removed;
 `tests/structural/authorship.test.ts` enforces this.
 
-**Stage:** **Foundation complete** — Tasks 0–7, eleven migrations, 105 tests passing.
-Next action is reviewing the platform and modularity design
-(`docs/superpowers/specs/2026-08-17-platform-and-modularity-design.md`), then building the
-module framework and the cold chain module together.
+**Stage:** **Foundation complete and adversarially reviewed** — Tasks 0–7, thirteen
+migrations, 110 tests passing.
+
+**Next action requires a decision, not code.** The full adversarial review
+(`docs/superpowers/specs/2026-08-18-full-adversarial-review.md`) found that the build
+sequence in the platform design **cannot be executed**: cold chain depends on batches and
+the movement ledger, which are the inventory core that was scheduled after it. See section
+13.
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-08-16 (supersedes the 2026-08-06 version). Header kept in
+**Handoff updated:** 2026-08-18 (supersedes the 2026-08-16 version). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 ---
@@ -136,10 +140,20 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
    Assumptions run against live `steward-dev`. One refuted — see section 6.
 5. **Foundation plan** — `docs/superpowers/plans/2026-08-03-steward-foundation.md`
    (~2,000 lines). Tasks 0–7, checkbox-tracked, every step carrying real SQL and test code.
+6. **Implementation review** — `docs/superpowers/specs/2026-08-07-implementation-review.md`.
+   Five defects in shipped code, one critical and live. All fixed.
+7. **Audit and privilege review** — `docs/superpowers/specs/2026-08-16-audit-and-privilege-review.md`.
+   Three passes on the audit log. Found the critical TRUNCATE exposure.
+8. **Platform and modularity design** — `docs/superpowers/specs/2026-08-17-platform-and-modularity-design.md`.
+   Capability model, module system, cold chain, storage config, notifications, printing,
+   scale, authorship, review regime.
+9. **Full adversarial review** — `docs/superpowers/specs/2026-08-18-full-adversarial-review.md`.
+   Thirteen live attacks plus a contradiction hunt. One critical fix, one impossible build
+   sequence, nine design gaps. **Read this before building anything.**
 
-**A third design review is explicitly not warranted.** The architecture survived both
-passes unchanged; remaining risk is implementation fidelity, which is what the CI tests
-exist to catch.
+**Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
+reading the code and was found by asking the live database a question the tests had not
+thought to ask.
 
 ---
 
@@ -397,20 +411,66 @@ one question and must get one answer.
 
 ---
 
-## 12. Next action
+## 12. Adversarial review findings — 2026-08-18
 
-**Task 5 (audit log) is complete** — 87 tests passing, three adversarial review passes
-recorded in `docs/superpowers/specs/2026-08-16-audit-and-privilege-review.md`. One critical
-vulnerability was found there and fixed: `authenticated` held TRUNCATE on every table and
-could destroy locations and roles across all organisations. **RLS does not apply to
-TRUNCATE** — privileges were the only possible control and they were wrong.
+Full record: `docs/superpowers/specs/2026-08-18-full-adversarial-review.md`. Thirteen live
+attacks plus a contradiction hunt across every design document.
 
-Start **Task 6** (remaining structural gates), then **Task 7** (owner tier with
-break-glass).
+### Fixed — a cross-tenant authorisation flaw
 
-**Task 7's first step is replacing `steward_private.is_platform_owner_safe()`**, which
-currently hard-codes `false` because `platform_owners` does not exist yet. Until it is
-replaced, `audit_log.is_owner_action` is always false and cannot be trusted.
+`has_permission` returned **true** for another organisation's location, and for a location
+that did not exist, whenever the caller held the permission organisation-wide. The scope
+predicate short-circuited on `scope_location_id is null` and never examined the location.
+
+Latent rather than exploited — no shipped function used it as the sole location gate, and
+`create_location` was saved by independently re-checking the parent's organisation. It would
+have become a cross-tenant data breach the moment the inventory core shipped
+`record_movement(p_location_id, …)`.
+
+Fixed in `20260818064002`, three regression tests added.
+
+**Carry this rule into every module:**
+
+> A permission check that takes a resource identifier must validate the resource before it
+> evaluates the grant. Checking "do you hold this permission" before "is this resource
+> yours" makes the second check unreachable on the permissive path.
+
+### Twelve attacks blocked
+
+Deactivated sessions, claim-less sessions, empty-permission roles, organisation and role
+existence probing, audit truncation, trigger dropping, function redefinition, audit forgery
+and backdating, and erasing a trail by deleting its organisation.
+
+### Open design questions — answer before building
+
+| # | Question | Recommendation |
+|---|---|---|
+| D1 | Build order is impossible — cold chain needs the inventory core | **Inventory core first**, then framework and cold chain |
+| D2 | Is a capability the same thing as a module? | One-to-one; "capability" becomes documentation vocabulary |
+| D3 | Module isolation is asserted but not enforceable by test alone | Either state it is review-enforced, or own module functions with per-module roles |
+| D4 | Module enablement contradicts break-glass — owner writes into a tenant | Decide whether enablement requires an elevation |
+| D5 | Module registry has no `org_id`, violating the tenancy gate | Put it in `steward_private` |
+| D6 | Notification delivery has no queue or worker | Queue plus worker with retry and dead-letter |
+| D7 | Multi-org membership will surface as a broken app under SaaS | Explicit organisation selection in session |
+| D8 | Audit growth and retention undesigned at 10M scale | Archival and customer-offboarding path |
+| D9 | Server-side PDF has no costed renderer | Pick renderer; large exports as background jobs |
+| D10 | Storage device placement and room-config versioning ambiguous | Resolve when the storage module is built |
+| D11 | `is_platform_owner_safe()` is now a redundant duplicate | Collapse into `is_platform_owner()` |
+
+---
+
+## 13. Next action
+
+**The foundation is finished.** Tasks 0–7 complete, thirteen migrations, 110 tests.
+
+**Do not start building until D1 is decided** (section 12). The platform design sequences
+cold chain before the inventory core, and cold chain cannot be built without the movement
+ledger. My recommendation is to build the **inventory core next**, then the module framework
+with cold chain immediately after — the dependency is real, and it puts usable software in
+front of the site sooner.
+
+Once D1 is settled, resolve D2, D3 and D4 together, since between them they define the
+module boundary contract. The remainder can be resolved as their areas are built.
 **Then the modularity design pass, before the inventory core.**
 
 Write the failing test first, confirm it fails, then the migration, then

@@ -1,0 +1,17 @@
+-- Steward — Multi-Site Inventory Management System
+-- Created by Dr Ziyaad Moolla
+-- Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.
+-- Proprietary. Unauthorised use, reproduction, or distribution is prohibited.
+
+-- INTENTIONALLY EMPTY — no-op.
+--
+-- This file was created by `supabase migration new` in a session that was
+-- interrupted before its contents were written. It applied as a no-op and is
+-- therefore recorded in the remote migration history.
+--
+-- It is kept rather than deleted because removing an applied migration
+-- desynchronises the local files from `supabase_migrations.schema_migrations`
+-- and causes confusing failures on the next push.
+--
+-- The fix it was named for landed in
+-- 20260818064002_fix_cross_tenant_permission_scope.sql instead.
