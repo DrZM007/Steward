@@ -68,6 +68,37 @@ describe('structural invariants', () => {
     });
   });
 
+  it('grants authenticated SELECT on every org-scoped table', async () => {
+    // The complement of the gate above, and the half that was missing when
+    // units_of_measure, unit_conversions and items shipped with a correct
+    // org-scoped SELECT policy but no SELECT grant. A policy decides WHICH
+    // rows a role may see; the grant decides whether it may look at all.
+    // Reading the migration, the two are indistinguishable — the table looks
+    // readable either way. Only asking the database separates them.
+    //
+    // Scoped to tables carrying org_id, which is every table holding tenant
+    // data by the project's own rule.
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select c.relname as table_missing_select
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public'
+          and c.relkind = 'r'
+          and exists (
+            select 1 from pg_attribute a
+            where a.attrelid = c.oid
+              and a.attname = 'org_id'
+              and a.attnum > 0
+              and not a.attisdropped
+          )
+          and not has_table_privilege('authenticated', c.oid, 'select')
+        order by 1
+      `);
+      expect(rows.map((r) => r.table_missing_select)).toEqual([]);
+    });
+  });
+
   it('grants anon nothing at all on any table', async () => {
     await withRollback(async (client) => {
       const { rows } = await client.query(`
@@ -198,13 +229,22 @@ describe('structural invariants', () => {
       //                           foreign identifier to hand it; its scoping is
       //                           proven by "unit of measure codes are unique
       //                           per organisation, not global".
+      // Cross-scope coverage for the item functions lives in
+      // tests/inventory/items.test.ts:
+      //   create_item     — "rejects an item whose base unit belongs to
+      //                      another organisation"
+      //   update_item     — "will not update another organisation's item"
+      //   deactivate_item — "will not deactivate another organisation's item"
       const covered = [
         'assign_role',
         'begin_owner_elevation',
         'convert_quantity',
+        'create_item',
         'create_location',
         'create_unit_of_measure',
+        'deactivate_item',
         'set_unit_conversion',
+        'update_item',
       ];
       expect(rows.map((r) => r.proname)).toEqual(covered);
     });
