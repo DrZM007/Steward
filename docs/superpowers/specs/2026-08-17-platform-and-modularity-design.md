@@ -56,6 +56,15 @@ So Steward ships **capabilities**, and a vertical is a *configuration* of capabi
 | Brewery / distillery | Temperature control, batch genealogy, excise register |
 | Chemicals / industrial | Hazardous materials, expiry, consumables |
 | Warehouse (dry goods) | Consumables and serial tracking only — no cold chain |
+| Cleaning / janitorial | Consumables, hazardous materials |
+| Vehicle fleet | Serial and asset tracking, calibration/service scheduling, checkout and return |
+| Facilities / PPE | Consumables, checkout and return, expiry (PPE has shelf life) |
+| Library / education resources | Checkout and return, serial tracking |
+| Events / AV equipment | Checkout and return, serial tracking, calibration |
+| Construction / site tools | Checkout and return, serial tracking, calibration |
+
+*Added 2026-08-20, per the author's own suggestion pass — same capability reuse, no new
+mechanics.*
 
 **The commercial consequence is the point.** A customer with a dry warehouse never sees or
 pays for cold chain. A dental practice and a veterinary clinic buy almost the same set. And
@@ -480,12 +489,27 @@ key registered.
 
 ## 12. Sequencing
 
-1. **This document reviewed** — pass 1, before any code.
-2. **Module framework and cold chain built together**, test-first, with the three-pass regime
-   applied to both.
-3. **Inventory core**, now with module boundaries proven against a real consumer.
-4. **Interface and manuals** — their own design document first.
-5. **Further capabilities**, each as a module, each cheap because the framework is settled.
+**Superseded 2026-08-20 — see
+`docs/superpowers/specs/2026-08-20-d1-d4-module-boundary-decisions.md`.** The order below
+(module framework and cold chain before the inventory core) was found impossible by the
+2026-08-18 full adversarial review: cold chain excursion tracking is defined against
+batches and the movement ledger (section 5.2, "affected batches ... determined from the
+movement ledger"), and both live in the inventory core, which this sequencing scheduled
+second. Retained here struck through for the record; do not build against it.
+
+~~1. This document reviewed — pass 1, before any code.~~ done, via the 2026-08-18
+adversarial review, which functioned as pass 1 and found the below.
+~~2. Module framework and cold chain built together, test-first.~~ impossible as written.
+~~3. Inventory core, now with module boundaries proven against a real consumer.~~
+
+**Corrected order:**
+
+1. **Inventory core** — items, batches, serials, units of measure, holdings, movement
+   ledger. No module dependency; this is what the foundation was built to carry.
+2. **Module framework and cold chain**, built together, now with a real movement ledger to
+   test the boundary contract against.
+3. **Interface and manuals** — their own design document first.
+4. **Further capabilities**, each as a module, each cheap because the framework is settled.
 
 ---
 

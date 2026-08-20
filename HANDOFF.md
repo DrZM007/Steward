@@ -6,15 +6,11 @@ notices throughout this repository are integral to the work and must not be remo
 `tests/structural/authorship.test.ts` enforces this.
 
 **Stage:** **Foundation complete and adversarially reviewed** — Tasks 0–7, thirteen
-migrations, 110 tests passing.
-
-**Next action requires a decision, not code.** The full adversarial review
-(`docs/superpowers/specs/2026-08-18-full-adversarial-review.md`) found that the build
-sequence in the platform design **cannot be executed**: cold chain depends on batches and
-the movement ledger, which are the inventory core that was scheduled after it. See section
-13.
+migrations, 110 tests passing. D1–D4 module boundary decisions resolved 2026-08-20. Now
+building the **inventory core** per
+`docs/superpowers/plans/2026-08-20-steward-inventory-core.md`.
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-08-18 (supersedes the 2026-08-16 version). Header kept in
+**Handoff updated:** 2026-08-20 (supersedes the 2026-08-18 version). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 ---
@@ -463,15 +459,23 @@ and backdating, and erasing a trail by deleting its organisation.
 
 **The foundation is finished.** Tasks 0–7 complete, thirteen migrations, 110 tests.
 
-**Do not start building until D1 is decided** (section 12). The platform design sequences
-cold chain before the inventory core, and cold chain cannot be built without the movement
-ledger. My recommendation is to build the **inventory core next**, then the module framework
-with cold chain immediately after — the dependency is real, and it puts usable software in
-front of the site sooner.
+**D1–D4 decided 2026-08-20** —
+`docs/superpowers/specs/2026-08-20-d1-d4-module-boundary-decisions.md`. Summary: inventory
+core first (D1); capability and module are one entity (D2); module isolation is
+structural-test enforced, gate written before the first module (D3); module enablement is
+standing owner-tier configuration, audited, not break-glass (D4). Platform design section 12
+sequencing corrected to match.
 
-Once D1 is settled, resolve D2, D3 and D4 together, since between them they define the
-module boundary contract. The remainder can be resolved as their areas are built.
-**Then the modularity design pass, before the inventory core.**
+**Building now:** the inventory core —
+`docs/superpowers/plans/2026-08-20-steward-inventory-core.md`. Items, units of measure,
+batches and serials, stock holdings, the movement ledger, transfers. No module dependency.
+Module framework and cold chain follow once this ships, now with a real ledger to test the
+module boundary against.
+
+Also folded into the platform design (section 2's vertical table): six more verticals
+suggested by the author 2026-08-20 — cleaning/janitorial, vehicle fleet, facilities/PPE,
+library/education resources, events/AV equipment, construction/site tools. Same capability
+reuse, no new mechanics.
 
 Write the failing test first, confirm it fails, then the migration, then
 `npx supabase db push --db-url "$STEWARD_DB_URL"`, then the tests, then commit.

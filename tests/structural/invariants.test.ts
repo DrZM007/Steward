@@ -188,7 +188,24 @@ describe('structural invariants', () => {
           and p.pronargs > 0
         order by p.proname
       `);
-      const covered = ['assign_role', 'begin_owner_elevation', 'create_location'];
+      // Cross-scope coverage for the inventory core's unit functions lives in
+      // tests/inventory/units-of-measure.test.ts:
+      //   set_unit_conversion  — "rejects a conversion referencing another
+      //                           organisation's unit"
+      //   convert_quantity     — "will not convert using another
+      //                           organisation's conversion"
+      //   create_unit_of_measure — takes no entity identifier, so there is no
+      //                           foreign identifier to hand it; its scoping is
+      //                           proven by "unit of measure codes are unique
+      //                           per organisation, not global".
+      const covered = [
+        'assign_role',
+        'begin_owner_elevation',
+        'convert_quantity',
+        'create_location',
+        'create_unit_of_measure',
+        'set_unit_conversion',
+      ];
       expect(rows.map((r) => r.proname)).toEqual(covered);
     });
   });
