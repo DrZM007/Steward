@@ -235,12 +235,21 @@ describe('structural invariants', () => {
       //                      another organisation"
       //   update_item     — "will not update another organisation's item"
       //   deactivate_item — "will not deactivate another organisation's item"
+      // Cross-scope coverage for the batch and serial functions lives in
+      // tests/inventory/batches-serials.test.ts:
+      //   create_batch  — "will not create a batch against another
+      //                    organisation's item"
+      //   create_serial — "will not create a serial against another
+      //                    organisation's item", plus "rejects a serial whose
+      //                    batch belongs to a different item"
       const covered = [
         'assign_role',
         'begin_owner_elevation',
         'convert_quantity',
+        'create_batch',
         'create_item',
         'create_location',
+        'create_serial',
         'create_unit_of_measure',
         'deactivate_item',
         'set_unit_conversion',
