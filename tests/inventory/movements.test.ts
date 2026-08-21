@@ -16,6 +16,7 @@ afterAll(async () => {
 });
 
 const ALL = [
+  'view_reports',
   'manage_item_catalogue',
   'manage_locations',
   'receive_stock',
@@ -506,6 +507,77 @@ describe('reversal', () => {
 });
 
 describe('reconciliation', () => {
+  it('will not reconcile another organisation\'s holdings', async () => {
+    // REGRESSION, 2026-08-20. reconcile_holdings shipped taking the
+    // organisation as a parameter, filtering on it, checking nothing, running
+    // security definer (so bypassing RLS) and granted to authenticated. A
+    // user in organisation A holding an EMPTY permission set could read
+    // organisation B's location ids, item ids and stock quantities. Confirmed
+    // live before the fix.
+    //
+    // The signature no longer accepts an organisation at all, so the attack
+    // has no way to express itself: this test asserts the old shape is gone
+    // AND that the new one is scoped to the caller.
+    await withRollback(async (client) => {
+      const victim = await seedWith(client, ALL);
+      await asUser(client, victim.userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'V-01');
+        await client.query(
+          `select public.record_movement($1,null,$2,42,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+      });
+      // Tamper so reconciliation would have something to report.
+      await client.query(`update public.stock_holdings set quantity = 7 where org_id = $1`, [
+        victim.orgId,
+      ]);
+
+      // An attacker with no permissions at all.
+      const attacker = await seedWith(client, []);
+      await asUser(client, attacker.userId, async () => {
+        const gone = await expectRejection(
+          client,
+          `select * from steward_private.reconcile_holdings($1)`,
+          [victim.orgId],
+        );
+        expect(gone.message).toMatch(/does not exist/i);
+
+        // The parameterless form is permission-gated, and scoped to the
+        // caller's own organisation regardless.
+        const denied = await expectRejection(
+          client,
+          `select * from steward_private.reconcile_holdings()`,
+        );
+        expect(denied.message).toMatch(/not permitted/i);
+      });
+    });
+  });
+
+  it('reconciles only within the caller\'s own organisation', async () => {
+    await withRollback(async (client) => {
+      const other = await seedWith(client, ALL);
+      await asUser(client, other.userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'O-01');
+        await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+      });
+      // Break the other organisation's holdings; the caller must not see it.
+      await client.query(`update public.stock_holdings set quantity = 1 where org_id = $1`, [
+        other.orgId,
+      ]);
+
+      const mine = await seedWith(client, [...ALL, 'view_reports']);
+      await asUser(client, mine.userId, async () => {
+        const { rows } = await client.query(
+          `select count(*)::int as n from steward_private.reconcile_holdings()`,
+        );
+        expect(rows[0].n).toBe(0);
+      });
+    });
+  });
+
   it('agrees with the ledger after a series of movements', async () => {
     await withRollback(async (client) => {
       const { orgId, userId } = await seedWith(client, ALL);
@@ -523,13 +595,14 @@ describe('reconciliation', () => {
           `select public.record_movement($1,null,$2,5,'receipt','purchase',null,null,$3)`,
           [itemId, siteId, randomUUID()],
         );
+        // Reconciliation derives the organisation from auth.uid(), so it must
+        // be called as the user rather than as postgres.
+        const { rows } = await client.query(
+          `select count(*)::int as discrepancies
+           from steward_private.reconcile_holdings()`,
+        );
+        expect(rows[0].discrepancies).toBe(0);
       });
-      const { rows } = await client.query(
-        `select count(*)::int as discrepancies
-         from steward_private.reconcile_holdings($1)`,
-        [orgId],
-      );
-      expect(rows[0].discrepancies).toBe(0);
       // Sanity: 10 - 3 + 5.
       const { rows: held } = await client.query(
         `select sum(quantity)::int as q from public.stock_holdings where org_id = $1`,
@@ -556,17 +629,20 @@ describe('reconciliation', () => {
           [itemId, siteId, randomUUID()],
         );
       });
+      // Tampered as postgres, which is the only way to reach the holdings
+      // table directly — no client role can write it.
       await client.query(
         `update public.stock_holdings set quantity = 99
          where location_id = $1 and item_id = $2`,
         [siteId, itemId],
       );
-      const { rows } = await client.query(
-        `select count(*)::int as discrepancies
-         from steward_private.reconcile_holdings($1)`,
-        [orgId],
-      );
-      expect(rows[0].discrepancies).toBe(1);
+      await asUser(client, userId, async () => {
+        const { rows } = await client.query(
+          `select count(*)::int as discrepancies
+           from steward_private.reconcile_holdings()`,
+        );
+        expect(rows[0].discrepancies).toBe(1);
+      });
     });
   });
 });

@@ -5,10 +5,10 @@ Proprietary — see [LICENSE](LICENSE) and [AUTHORSHIP.md](AUTHORSHIP.md). Autho
 notices throughout this repository are integral to the work and must not be removed;
 `tests/structural/authorship.test.ts` enforces this.
 
-**Stage:** **Foundation complete and adversarially reviewed** — Tasks 0–7, thirteen
-migrations, 110 tests passing. D1–D4 module boundary decisions resolved 2026-08-20. Now
-building the **inventory core** per
-`docs/superpowers/plans/2026-08-20-steward-inventory-core.md`.
+**Stage:** Foundation complete and adversarially reviewed. **Inventory core Tasks 1–5
+complete** — units of measure, items, batches and serials, stock holdings, and the movement
+ledger. Nineteen migrations, **175 tests passing**. Remaining in the core plan: Task 6
+(transfers), Task 7 (structural gates extended), Task 8 (adversarial pass).
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
 **Handoff updated:** 2026-08-20 (supersedes the 2026-08-18 version). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
@@ -205,9 +205,8 @@ future non-bypassing role.
 - Supabase CLI scaffolded; `supabase init` run; `config.toml` committed.
 - Repo linked to `steward-dev` (link state is gitignored — it is per-developer).
 - `.env` working, verified by live connection.
-- **Tasks 0–3 complete. 45 tests passing.** Five migrations applied:
-  extensions and conventions, security defaults, organisations, permissions,
-  review fixes.
+- **Foundation Tasks 0–7 complete, then inventory core Tasks 1–5.** Nineteen migrations
+  applied, 175 tests passing.
 - **Implementation review (2026-08-07)** —
   `docs/superpowers/specs/2026-08-07-implementation-review.md`. Five defects found in
   shipped code, one critical and live, all fixed and covered by tests. Read it before
@@ -224,15 +223,16 @@ pooler. It is not a credentials problem. Check project status and restore it. Th
 one of the reasons Pro is a go-live prerequisite.
 
 **Not done:**
-- **Tasks 4–7: locations, audit log, remaining structural gates, owner tier.**
-- Task checkboxes in the plan file are still unchecked, including Task 0's. Reconcile or
-  ignore — the tests passing is the real record.
+- **Inventory core Tasks 6–8: transfers, extended structural gates, the adversarial pass.**
+- Task checkboxes in the plan files are still unchecked. Reconcile or ignore — the tests
+  passing is the real record.
 - `steward-prod` project (blocked on Pro upgrade).
-- Everything after the foundation plan: inventory core, collaboration, interface.
+- Collaboration (requests, approvals, notifications) and the interface. Requests are
+  deliberately NOT in the inventory core plan; they are the collaboration stage.
 
-**Test suite:** `npm test` → `vitest run`. Nine tests in
-`tests/structural/platform-assumptions.test.ts`, ~12s (remote database, so each query is a
-round trip to Ireland).
+**Test suite:** `npm test` → `vitest run`. 175 tests across 14 files, roughly 5–6 minutes:
+every query is a round trip to Ireland, so the suite is slow by construction rather than by
+inefficiency. Budget for that before assuming something has hung.
 
 **Harness** (`tests/helpers/db.ts`): `withRollback()` wraps each test in a transaction that
 always rolls back — isolation without a disposable database. `asUser()` sets the
@@ -242,6 +242,15 @@ unauthenticated callers. Verified working end to end.
 `vitest.config.ts` sets `fileParallelism: false` deliberately — tests share one remote
 database and parallel files deadlock on the same rows.
 
+**Tests that must commit** cannot use `withRollback`: two transactions must be genuinely
+concurrent and each must see the other's committed effect. Those use the fixed sentinel
+organisation `00000000-0000-4000-8000-00000000c0de`, swept clean **before** use rather than
+after. Sweeping first is what makes such a test survive its own previous crash — a run killed
+mid-test never reaches its own cleanup, and a suite that only tidied up afterwards would then
+fail for reasons unrelated to the code. Note also the interleaving trap: awaiting two
+concurrent inserts together deadlocks the *test* rather than exercising the code, because the
+second blocks on the first's uncommitted row while the first cannot commit.
+
 ---
 
 ## 8. Roadmap
@@ -249,9 +258,10 @@ database and parallel files deadlock on the same rows.
 Stage 1a was split into four plans because a single plan meeting the "every step contains
 real code" bar would have been unreviewable.
 
-1. **Foundation** ← current. Security config, organisations, permissions, locations, audit,
+1. **Foundation** — done. Security config, organisations, permissions, locations, audit,
    owner tier.
-2. **Inventory core.** Items, batches, serials, units of measure, holdings, movement ledger.
+2. **Inventory core** ← current, Tasks 1–5 of 8 done. Items, batches, serials, units of
+   measure, holdings, movement ledger; transfers and the adversarial pass remain.
 3. **Collaboration.** Cross-department availability, requests and approvals, notifications.
 4. **Interface.** Task-shaped screens.
 
@@ -467,10 +477,42 @@ standing owner-tier configuration, audited, not break-glass (D4). Platform desig
 sequencing corrected to match.
 
 **Building now:** the inventory core —
-`docs/superpowers/plans/2026-08-20-steward-inventory-core.md`. Items, units of measure,
-batches and serials, stock holdings, the movement ledger, transfers. No module dependency.
-Module framework and cold chain follow once this ships, now with a real ledger to test the
-module boundary against.
+`docs/superpowers/plans/2026-08-20-steward-inventory-core.md`. Tasks 1–5 are done and
+committed; Task 6 (transfers) is next, then Task 7 and the Task 8 adversarial pass. Module
+framework and cold chain follow once this ships, now with a real ledger to test the module
+boundary against.
+
+**What Tasks 1–5 shipped, and the decisions inside them that are not in the plan:**
+
+- **Units of measure** with conversions versioned rather than edited, so a historic
+  movement resolves against the factor in force when it happened.
+- **Items** with a tracking mode that is immutable once a movement exists, enforced by
+  trigger rather than in `update_item` — the rule must hold however the row is reached.
+- **Batches** identified by organisation + item + lot number **+ expiry**. `create_batch`
+  is idempotent on that identity, so a receipt need not know whether it is the first of its
+  lot. A same-lot-different-expiry arrival creates a distinct batch, flagged, and writes a
+  separate `create_batch_conflicting_lot` audit action — never refused, because the stock is
+  physically present either way.
+- **Serials** unique per organisation *and item*, not globally. A serial's batch must belong
+  to the same item, or a recall query misses it. `disposed` is terminal by trigger.
+- **Holdings** as a derived cache written only by `steward_private.apply_holding_delta`,
+  which is deliberately **not granted to authenticated** — a client able to call it directly
+  could move stock without writing a ledger entry. Positive deltas upsert (where the
+  creation race lives); negative deltas take the row lock and verify sufficiency. Reaching
+  exactly zero deletes the row.
+- **The ledger**, append-only by trigger with a separate statement-level TRUNCATE trigger.
+  Idempotency keyed on `(org_id, client_generated_id)` and checked first, so a retry is
+  cheap. Reversal re-derives validity from current holdings, and the reversal link is passed
+  in at insert time because on an append-only table there is no afterwards.
+- **Reconciliation** (`steward_private.reconcile_holdings`) ships with the ledger, not with
+  holdings: a check that cannot see the ledger would answer "clean" to everything.
+
+**Two traps worth carrying forward.** A SELECT *policy* without a SELECT *grant* makes a
+table unreadable and looks identical in a migration file — it shipped that way for two tasks
+before anything read a table as a client (fixed in `20260820140000`, and a structural gate
+now asserts it). And committed test data can never be fully removed: the audit log is
+append-only and references organisations with ON DELETE RESTRICT, so concurrency tests share
+one fixed sentinel organisation swept clean *before* use rather than after.
 
 Also folded into the platform design (section 2's vertical table): six more verticals
 suggested by the author 2026-08-20 — cleaning/janitorial, vehicle fleet, facilities/PPE,

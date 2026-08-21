@@ -195,7 +195,7 @@ describe('structural invariants', () => {
     });
   });
 
-  it('has a scope-violation test for every security definer function in public', async () => {
+  it('has a scope-violation test for every security definer function', async () => {
     // security definer functions bypass RLS entirely, so their own checks are
     // the ONLY gate on that path — there is no second net. Every one that
     // accepts an entity identifier therefore needs a test proving a caller
@@ -203,15 +203,21 @@ describe('structural invariants', () => {
     // identifiers.
     //
     // This gate lists the functions requiring such coverage. When a new
-    // security definer function is added to public, this test fails until the
+    // security definer function is added, this test fails until the
     // corresponding cross-scope rejection test is written and the name added
     // here in the same commit.
+    //
+    // SPANS BOTH SCHEMAS. It previously filtered on 'public' alone, and
+    // steward_private.reconcile_holdings shipped on 2026-08-20 with a live
+    // cross-tenant leak that this gate would otherwise have caught on the day
+    // it was written. A gate with a schema blind spot is not a weaker control,
+    // it is a false one: it reports success over the ground it never looked at.
     await withRollback(async (client) => {
       const { rows } = await client.query(`
         select p.proname
         from pg_proc p
         join pg_namespace n on n.oid = p.pronamespace
-        where n.nspname = 'public'
+        where n.nspname in ('public','steward_private')
           and p.prosecdef
           -- Only functions that accept arguments can be handed an identifier
           -- belonging to another scope. This also excludes Supabase's own
@@ -249,7 +255,25 @@ describe('structural invariants', () => {
       //                       wrong-item checks
       //   reverse_movement — "will not reverse another organisation's
       //                       movement"
+      // steward_private helpers, now in scope for this gate:
+      //   apply_holding_delta — not granted to any client role; reachable only
+      //                         from the movement functions, which have
+      //                         already derived the organisation. Its
+      //                         p_org_id exception is argued in
+      //                         20260820180000 and in its function comment.
+      //   has_permission      — the scope check itself. Its cross-scope
+      //                         coverage is tests/foundation/locations.test.ts
+      //                         "denies an organisation-wide permission at
+      //                         another organisation location".
+      //   is_member_of, is_elevated_for — boolean predicates about the
+      //                         CALLER's own relationship to an organisation.
+      //                         Covered by tests/foundation/organisations.test.ts
+      //                         and owner.test.ts.
+      //   write_audit         — derives the organisation itself and takes no
+      //                         entity identifier it does not also write.
+      //                         Covered by tests/foundation/audit.test.ts.
       const covered = [
+        'apply_holding_delta',
         'assign_role',
         'begin_owner_elevation',
         'convert_quantity',
@@ -259,10 +283,14 @@ describe('structural invariants', () => {
         'create_serial',
         'create_unit_of_measure',
         'deactivate_item',
+        'has_permission',
+        'is_elevated_for',
+        'is_member_of',
         'record_movement',
         'reverse_movement',
         'set_unit_conversion',
         'update_item',
+        'write_audit',
       ];
       expect(rows.map((r) => r.proname)).toEqual(covered);
     });
@@ -274,7 +302,7 @@ describe('structural invariants', () => {
         select p.proname
         from pg_proc p
         join pg_namespace n on n.oid = p.pronamespace
-        where n.nspname = 'public'
+        where n.nspname in ('public','steward_private')
           and p.prosecdef
           and (pg_get_function_arguments(p.oid) ~ 'p_org_id'
             or pg_get_function_arguments(p.oid) ~ 'p_actor'
@@ -282,7 +310,15 @@ describe('structural invariants', () => {
         order by 1
       `);
 
-      // One documented exception, and only one.
+      // Two documented exceptions, and only two. Both must argue their case.
+      //
+      // apply_holding_delta takes p_org_id and is NOT granted to any client
+      // role. Only the movement functions call it, and they run as the owner
+      // having already derived the organisation from auth.uid(), so the
+      // parameter is a value a trusted caller stamps onto an INSERT rather
+      // than a scope trusted from an untrusted one. Granting this to
+      // authenticated would turn the parameter into an instruction from the
+      // attacker and must never be done.
       //
       // begin_owner_elevation must take p_org_id because a platform owner
       // entering an organisation is by definition NOT a member of it, so
@@ -292,9 +328,33 @@ describe('structural invariants', () => {
       // a table no client role can read or write. The actor is still derived
       // from auth.uid() and never accepted.
       //
-      // Renaming the parameter to slip past this gate would be the wrong
-      // fix. Any addition to this list needs the same standard of argument.
-      const allowed = ['begin_owner_elevation'];
+      // steward_private.reconcile_holdings(uuid) was a THIRD entry here until
+      // 2026-08-20, when it was found to be granted to authenticated with no
+      // check of any kind — a confirmed cross-tenant read of another
+      // organisation's stock. It had no argument because none existed. That
+      // is the standard: an exception without a written argument is an
+      // oversight wearing an exemption.
+      //
+      // is_member_of(p_org_id) and is_elevated_for(p_org_id) are boolean
+      // PREDICATES about the caller's own relationship to an organisation:
+      // "am I a member of X", "am I elevated into X". They answer a question
+      // rather than acting on the organisation, and the only fact they can
+      // reveal is one about the caller themselves, which the caller already
+      // knows. They are the primitives from which the real scope checks are
+      // built, so they cannot themselves derive the organisation — that would
+      // make them unable to express the question.
+      //
+      // The distinction that separates these from the reconcile_holdings
+      // breach: a predicate returns one boolean about the CALLER; that
+      // function returned another organisation's DATA.
+      //
+      // Renaming a parameter to slip past this gate would be the wrong fix.
+      const allowed = [
+        'apply_holding_delta',
+        'begin_owner_elevation',
+        'is_elevated_for',
+        'is_member_of',
+      ];
       expect(rows.map((r) => r.proname)).toEqual(allowed);
     });
   });
