@@ -147,20 +147,13 @@ describe('items', () => {
     });
   });
 
-  // Deferred to the tasks that create the tables they depend on, rather than
-  // stubbed here against tables that do not exist yet:
-  //
-  //   "refuses to change the tracking mode once a movement exists" and
-  //   "permits a non-tracking-mode edit after a movement exists"
-  //     -> tests/inventory/movements.test.ts (Task 5, stock_movements)
-  //   "blocks deactivating an item that still holds stock"
-  //     -> tests/inventory/holdings.test.ts (Task 4, stock_holdings)
-  //
-  // The guards themselves ship HERE, in the items migration, written to
-  // resolve safely while their tables are absent — the same pattern
-  // is_platform_owner_safe() uses so a control does not depend on migration
-  // order. Until those tables exist the rules are vacuously satisfied: there
-  // is no movement to find and no holding to block on.
+  // Three rules enforced by the items migration are exercised in
+  // tests/inventory/movements.test.ts instead, under "item rules that depend
+  // on the ledger": tracking-mode immutability once a movement exists, the
+  // non-tracking-mode edit that must still be allowed afterwards, and the
+  // block on deactivating an item that still holds stock. All three need a
+  // real movement, so they live where movements can be made rather than being
+  // stubbed here against tables the catalogue does not own.
 
   it('deactivates an item holding no stock', async () => {
     await withRollback(async (client) => {

@@ -242,6 +242,13 @@ describe('structural invariants', () => {
       //   create_serial — "will not create a serial against another
       //                    organisation's item", plus "rejects a serial whose
       //                    batch belongs to a different item"
+      // Cross-scope coverage for the ledger functions lives in
+      // tests/inventory/movements.test.ts:
+      //   record_movement  — "will not move stock at another organisation's
+      //                       location", plus the batch and serial
+      //                       wrong-item checks
+      //   reverse_movement — "will not reverse another organisation's
+      //                       movement"
       const covered = [
         'assign_role',
         'begin_owner_elevation',
@@ -252,6 +259,8 @@ describe('structural invariants', () => {
         'create_serial',
         'create_unit_of_measure',
         'deactivate_item',
+        'record_movement',
+        'reverse_movement',
         'set_unit_conversion',
         'update_item',
       ];

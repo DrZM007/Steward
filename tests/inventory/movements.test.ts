@@ -1,0 +1,638 @@
+/**
+ * Steward — Multi-Site Inventory Management System
+ * Created by Dr Ziyaad Moolla
+ *
+ * Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.
+ * Proprietary. Unauthorised use, reproduction, or distribution is prohibited.
+ */
+
+import { describe, it, expect, afterAll } from 'vitest';
+import type { PoolClient } from 'pg';
+import { randomUUID } from 'node:crypto';
+import { pool, withRollback, asUser, expectRejection } from '../helpers/db';
+
+afterAll(async () => {
+  await pool.end();
+});
+
+const ALL = [
+  'manage_item_catalogue',
+  'manage_locations',
+  'receive_stock',
+  'issue_stock',
+  'transfer_within_site',
+  'adjust_stock',
+];
+
+async function seedWith(client: PoolClient, permissions: string[]) {
+  const orgId = randomUUID();
+  const userId = randomUUID();
+  await client.query(`insert into public.organisations (id,name) values ($1,'Org')`, [orgId]);
+  await client.query(
+    `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)`,
+    [orgId, userId],
+  );
+  const { rows } = await client.query(
+    `insert into public.roles (org_id,name,permissions)
+     values ($1,'Seeded',$2::public.permission_key[]) returning id`,
+    [orgId, permissions],
+  );
+  await client.query(
+    `insert into public.role_assignments (org_id,user_id,role_id) values ($1,$2,$3)`,
+    [orgId, userId, rows[0].id],
+  );
+  return { orgId, userId };
+}
+
+/** Item + site, the minimum needed to move anything. Caller must be asUser. */
+async function seedStockContext(
+  client: PoolClient,
+  code: string,
+  mode: 'quantity' | 'batch' | 'serial' | 'batch_and_serial' = 'quantity',
+) {
+  const unit = await client.query(
+    `select public.create_unit_of_measure($1,'Unit') as id`,
+    [`U-${code}`],
+  );
+  const item = await client.query(
+    `select public.create_item($1,'Item',null,null,$2,$3) as id`,
+    [code, unit.rows[0].id, mode],
+  );
+  // Named after the item code: location names are unique per organisation, so
+  // a fixed name breaks any test needing two contexts in one organisation.
+  const site = await client.query(
+    `select public.create_location(null,'site',$1,'Africa/Johannesburg') as id`,
+    [`Site ${code}`],
+  );
+  return { itemId: item.rows[0].id as string, siteId: site.rows[0].id as string };
+}
+
+async function heldAt(client: PoolClient, locationId: string, itemId: string) {
+  const { rows } = await client.query(
+    `select coalesce(sum(quantity),0)::int as q from public.stock_holdings
+     where location_id = $1 and item_id = $2`,
+    [locationId, itemId],
+  );
+  return rows[0].q as number;
+}
+
+describe('recording movements', () => {
+  it('records a receipt and raises the holding', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-01');
+        await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        expect(await heldAt(client, siteId, itemId)).toBe(10);
+      });
+    });
+  });
+
+  it('records an issue and lowers the holding', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-02');
+        await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        await client.query(
+          `select public.record_movement($1,$2,null,4,'issue','used',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        expect(await heldAt(client, siteId, itemId)).toBe(6);
+      });
+    });
+  });
+
+  it('refuses to issue more than is held', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-03');
+        await client.query(
+          `select public.record_movement($1,null,$2,3,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        const error = await expectRejection(
+          client,
+          `select public.record_movement($1,$2,null,5,'issue','used',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        expect(error.message).toMatch(/insufficient|negative/i);
+      });
+    });
+  });
+
+  it('writes the ledger row and the holding in one transaction', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-04');
+        await client.query(
+          `select public.record_movement($1,null,$2,7,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        const { rows } = await client.query(
+          `select count(*)::int as n from public.stock_movements where item_id = $1`,
+          [itemId],
+        );
+        expect(rows[0].n).toBe(1);
+        expect(await heldAt(client, siteId, itemId)).toBe(7);
+      });
+    });
+  });
+
+  it('rejects a movement with neither source nor destination', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId } = await seedStockContext(client, 'Q-05');
+        const error = await expectRejection(
+          client,
+          `select public.record_movement($1,null,null,5,'receipt','purchase',null,null,$2)`,
+          [itemId, randomUUID()],
+        );
+        expect(error.message).toMatch(/source|destination/i);
+      });
+    });
+  });
+
+  it('rejects a zero or negative quantity', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-06');
+        for (const q of [0, -5]) {
+          const error = await expectRejection(
+            client,
+            `select public.record_movement($1,null,$2,$3,'receipt','purchase',null,null,$4)`,
+            [itemId, siteId, q, randomUUID()],
+          );
+          expect(error.message).toMatch(/positive|greater than zero/i);
+        }
+      });
+    });
+  });
+
+  it('requires a batch for a batch-tracked item', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'B-01', 'batch');
+        const error = await expectRejection(
+          client,
+          `select public.record_movement($1,null,$2,5,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        expect(error.message).toMatch(/batch is required|requires a batch/i);
+      });
+    });
+  });
+
+  it('requires a serial for a serial-tracked item, at quantity one', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'S-01', 'serial');
+        const serial = await client.query(
+          `select public.create_serial($1,'SN-1',null) as id`,
+          [itemId],
+        );
+        const missing = await expectRejection(
+          client,
+          `select public.record_movement($1,null,$2,1,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        expect(missing.message).toMatch(/serial is required|requires a serial/i);
+
+        const wrongQty = await expectRejection(
+          client,
+          `select public.record_movement($1,null,$2,2,'receipt','purchase',null,$3,$4)`,
+          [itemId, siteId, serial.rows[0].id, randomUUID()],
+        );
+        expect(wrongQty.message).toMatch(/exactly one|quantity one/i);
+      });
+    });
+  });
+
+  it('rejects a batch belonging to a different item', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const first = await seedStockContext(client, 'B-02', 'batch');
+        const other = await seedStockContext(client, 'B-03', 'batch');
+        const batch = await client.query(
+          `select public.create_batch($1,'LOT-A','2027-01-31',null) as id`,
+          [other.itemId],
+        );
+        const error = await expectRejection(
+          client,
+          `select public.record_movement($1,null,$2,5,'receipt','purchase',$3,null,$4)`,
+          [first.itemId, first.siteId, batch.rows[0].id, randomUUID()],
+        );
+        expect(error.message).toMatch(/batch/i);
+      });
+    });
+  });
+
+  it('refuses to record without the matching permission', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, [
+        'manage_item_catalogue',
+        'manage_locations',
+        'receive_stock',
+      ]);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-07');
+        await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        // issue_stock was not granted.
+        const error = await expectRejection(
+          client,
+          `select public.record_movement($1,$2,null,1,'issue','used',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        expect(error.message).toMatch(/not permitted/i);
+      });
+    });
+  });
+
+  it('will not move stock at another organisation\'s location', async () => {
+    await withRollback(async (client) => {
+      const a = await seedWith(client, ALL);
+      const b = await seedWith(client, ALL);
+      let foreignSite = '';
+      await asUser(client, b.userId, async () => {
+        const ctx = await seedStockContext(client, 'B-04');
+        foreignSite = ctx.siteId;
+      });
+      await asUser(client, a.userId, async () => {
+        const { itemId } = await seedStockContext(client, 'A-01');
+        const error = await expectRejection(
+          client,
+          `select public.record_movement($1,null,$2,5,'receipt','purchase',null,null,$3)`,
+          [itemId, foreignSite, randomUUID()],
+        );
+        expect(error.message).toMatch(/not found|not permitted/i);
+      });
+    });
+  });
+});
+
+describe('the ledger is append-only', () => {
+  it('rejects UPDATE, DELETE and TRUNCATE, even as the table owner', async () => {
+    // Same reasoning as the audit log: revoking privileges is insufficient
+    // because a table owner keeps full rights regardless, and security
+    // definer functions run as the owner. Only a trigger constrains every
+    // role. TRUNCATE needs its own statement-level trigger — a row-level
+    // trigger does not fire on it, so the entire ledger could otherwise be
+    // erased in one statement while every row-level protection looked intact.
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      let itemId = '';
+      await asUser(client, userId, async () => {
+        const ctx = await seedStockContext(client, 'Q-08');
+        itemId = ctx.itemId;
+        await client.query(
+          `select public.record_movement($1,null,$2,5,'receipt','purchase',null,null,$3)`,
+          [itemId, ctx.siteId, randomUUID()],
+        );
+      });
+
+      const update = await expectRejection(
+        client,
+        `update public.stock_movements set quantity = 999 where item_id = $1`,
+        [itemId],
+      );
+      expect(update.message).toMatch(/append-only/i);
+
+      const del = await expectRejection(
+        client,
+        `delete from public.stock_movements where item_id = $1`,
+        [itemId],
+      );
+      expect(del.message).toMatch(/append-only/i);
+
+      const truncate = await expectRejection(
+        client,
+        `truncate public.stock_movements`,
+      );
+      expect(truncate.message).toMatch(/append-only/i);
+    });
+  });
+});
+
+describe('idempotency', () => {
+  it('applies the same client_generated_id only once', async () => {
+    // Design spec 8.3. A movement retried after a dropped connection must not
+    // move the stock twice — safe by construction rather than by client
+    // discipline, because the client is exactly what was unreliable.
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-09');
+        const key = randomUUID();
+        const first = await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3) as id`,
+          [itemId, siteId, key],
+        );
+        const second = await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3) as id`,
+          [itemId, siteId, key],
+        );
+        expect(second.rows[0].id).toBe(first.rows[0].id);
+        expect(await heldAt(client, siteId, itemId)).toBe(10);
+
+        const { rows } = await client.query(
+          `select count(*)::int as n from public.stock_movements where item_id = $1`,
+          [itemId],
+        );
+        expect(rows[0].n).toBe(1);
+      });
+    });
+  });
+
+  it('scopes the idempotency key per organisation', async () => {
+    await withRollback(async (client) => {
+      const a = await seedWith(client, ALL);
+      const b = await seedWith(client, ALL);
+      const sharedKey = randomUUID();
+      await asUser(client, a.userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'A-02');
+        await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, sharedKey],
+        );
+      });
+      await asUser(client, b.userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'B-05');
+        // The same key in a different organisation is a different movement.
+        await client.query(
+          `select public.record_movement($1,null,$2,4,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, sharedKey],
+        );
+        expect(await heldAt(client, siteId, itemId)).toBe(4);
+      });
+    });
+  });
+});
+
+describe('reversal', () => {
+  it('reverses a movement while its effect is intact', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-10');
+        const receipt = await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3) as id`,
+          [itemId, siteId, randomUUID()],
+        );
+        await client.query(`select public.reverse_movement($1,'keyed in error')`, [
+          receipt.rows[0].id,
+        ]);
+        expect(await heldAt(client, siteId, itemId)).toBe(0);
+      });
+    });
+  });
+
+  it('corrects by reversing rather than erasing', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-11');
+        const receipt = await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3) as id`,
+          [itemId, siteId, randomUUID()],
+        );
+        await client.query(`select public.reverse_movement($1,'keyed in error')`, [
+          receipt.rows[0].id,
+        ]);
+        // Both the original and its reversal survive: the trail shows what
+        // happened and what corrected it.
+        const { rows } = await client.query(
+          `select count(*)::int as n from public.stock_movements where item_id = $1`,
+          [itemId],
+        );
+        expect(rows[0].n).toBe(2);
+
+        const { rows: rev } = await client.query(
+          `select reverses_id from public.stock_movements
+           where item_id = $1 and reverses_id is not null`,
+          [itemId],
+        );
+        expect(rev[0].reverses_id).toBe(receipt.rows[0].id);
+      });
+    });
+  });
+
+  it('refuses to reverse once the stock has moved on', async () => {
+    // Design spec 6.6: reversal is only valid while the reversed movement's
+    // effect is intact. Reversing a receipt whose stock has since been issued
+    // would drive the holding negative.
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-12');
+        const receipt = await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3) as id`,
+          [itemId, siteId, randomUUID()],
+        );
+        await client.query(
+          `select public.record_movement($1,$2,null,8,'issue','used',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        const error = await expectRejection(
+          client,
+          `select public.reverse_movement($1,'too late')`,
+          [receipt.rows[0].id],
+        );
+        expect(error.message).toMatch(/insufficient|no longer intact|negative/i);
+      });
+    });
+  });
+
+  it('refuses to reverse the same movement twice', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-13');
+        const receipt = await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3) as id`,
+          [itemId, siteId, randomUUID()],
+        );
+        await client.query(`select public.reverse_movement($1,'first')`, [
+          receipt.rows[0].id,
+        ]);
+        const error = await expectRejection(
+          client,
+          `select public.reverse_movement($1,'second')`,
+          [receipt.rows[0].id],
+        );
+        expect(error.message).toMatch(/already been reversed/i);
+      });
+    });
+  });
+
+  it('will not reverse another organisation\'s movement', async () => {
+    await withRollback(async (client) => {
+      const a = await seedWith(client, ALL);
+      const b = await seedWith(client, ALL);
+      let foreignMovement = '';
+      await asUser(client, b.userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'B-06');
+        const m = await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3) as id`,
+          [itemId, siteId, randomUUID()],
+        );
+        foreignMovement = m.rows[0].id;
+      });
+      await asUser(client, a.userId, async () => {
+        const error = await expectRejection(
+          client,
+          `select public.reverse_movement($1,'not mine')`,
+          [foreignMovement],
+        );
+        expect(error.message).toMatch(/not found/i);
+      });
+    });
+  });
+});
+
+describe('reconciliation', () => {
+  it('agrees with the ledger after a series of movements', async () => {
+    await withRollback(async (client) => {
+      const { orgId, userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-14');
+        await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        await client.query(
+          `select public.record_movement($1,$2,null,3,'issue','used',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        await client.query(
+          `select public.record_movement($1,null,$2,5,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+      });
+      const { rows } = await client.query(
+        `select count(*)::int as discrepancies
+         from steward_private.reconcile_holdings($1)`,
+        [orgId],
+      );
+      expect(rows[0].discrepancies).toBe(0);
+      // Sanity: 10 - 3 + 5.
+      const { rows: held } = await client.query(
+        `select sum(quantity)::int as q from public.stock_holdings where org_id = $1`,
+        [orgId],
+      );
+      expect(held[0].q).toBe(12);
+    });
+  });
+
+  it('reports a discrepancy when a holding is tampered with directly', async () => {
+    // Proves the reconciliation actually compares rather than always
+    // returning "clean" — the failure mode that makes an integrity check
+    // worse than none at all.
+    await withRollback(async (client) => {
+      const { orgId, userId } = await seedWith(client, ALL);
+      let siteId = '';
+      let itemId = '';
+      await asUser(client, userId, async () => {
+        const ctx = await seedStockContext(client, 'Q-15');
+        siteId = ctx.siteId;
+        itemId = ctx.itemId;
+        await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+      });
+      await client.query(
+        `update public.stock_holdings set quantity = 99
+         where location_id = $1 and item_id = $2`,
+        [siteId, itemId],
+      );
+      const { rows } = await client.query(
+        `select count(*)::int as discrepancies
+         from steward_private.reconcile_holdings($1)`,
+        [orgId],
+      );
+      expect(rows[0].discrepancies).toBe(1);
+    });
+  });
+});
+
+describe('item rules that depend on the ledger', () => {
+  // Deferred here from tests/inventory/items.test.ts (Task 2), which could not
+  // exercise them before stock_movements existed.
+  it('refuses to change the tracking mode once a movement exists', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-16');
+        await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        const error = await expectRejection(
+          client,
+          `select public.update_item($1,'Item',null,null,'batch')`,
+          [itemId],
+        );
+        expect(error.message).toMatch(/tracking mode|immutable/i);
+      });
+    });
+  });
+
+  it('permits a non-tracking-mode edit after a movement exists', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-17');
+        await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        await client.query(
+          `select public.update_item($1,'Renamed','New description',null,'quantity')`,
+          [itemId],
+        );
+        const { rows } = await client.query(
+          `select name from public.items where id = $1`,
+          [itemId],
+        );
+        expect(rows[0].name).toBe('Renamed');
+      });
+    });
+  });
+
+  it('blocks deactivating an item that still holds stock', async () => {
+    // Deferred here from Task 2 as well: it needs a real holding, which needs
+    // a real movement.
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'Q-18');
+        await client.query(
+          `select public.record_movement($1,null,$2,5,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        const error = await expectRejection(
+          client,
+          `select public.deactivate_item($1)`,
+          [itemId],
+        );
+        expect(error.message).toMatch(/holds stock|non-zero/i);
+      });
+    });
+  });
+});
