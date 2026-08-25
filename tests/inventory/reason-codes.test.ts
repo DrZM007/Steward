@@ -279,12 +279,28 @@ describe('site timezone resolution', () => {
   });
 
   it('falls back to UTC for a location with no site ancestor', async () => {
+    // Superseded and corrected 2026-08-20. This originally called
+    // site_timezone as `postgres` — a caller with no organisation — and
+    // asserted the UTC fallback. It passed, and it was the very test cited to
+    // waive site_timezone from the cross-scope gate.
+    //
+    // It was proving the wrong thing. The function did not resolve to UTC
+    // because the location was absent; it resolved to UTC because it never
+    // consulted the caller at all, and would equally have handed back a
+    // FOREIGN organisation's real timezone. That leak is fixed in
+    // 20260820250000, and the caller must now belong to an organisation.
+    //
+    // The fallback's meaning is now narrower and worth asserting honestly:
+    // "a location in YOUR organisation that has no site ancestor".
     await withRollback(async (client) => {
-      const { rows } = await client.query(
-        `select steward_private.site_timezone($1) as tz`,
-        [randomUUID()],
-      );
-      expect(rows[0].tz).toBe('UTC');
+      const { userId } = await seedWith(client, []);
+      await asUser(client, userId, async () => {
+        const { rows } = await client.query(
+          `select steward_private.site_timezone($1) as tz`,
+          [randomUUID()],
+        );
+        expect(rows[0].tz).toBe('UTC');
+      });
     });
   });
 });
