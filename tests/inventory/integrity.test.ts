@@ -51,21 +51,30 @@ async function seedWith(client: PoolClient, permissions: string[]) {
  * precisely when cleanup does not happen.
  */
 const CONCURRENCY_ORG_ID = '00000000-0000-4000-8000-00000000cafe';
+const CONCURRENCY_USER_ID = '00000000-0000-4000-8000-00000000beef';
 
-async function sweep(client: PoolClient) {
-  for (const table of [
-    'stock_holdings', 'stock_movements', 'serials', 'batches', 'items',
-    'unit_conversions', 'units_of_measure', 'reason_codes', 'locations',
-    'role_assignments', 'roles', 'memberships',
-  ]) {
-    // stock_movements is append-only by trigger, so it cannot be swept. The
-    // sentinel organisation deliberately accumulates ledger rows; they are
-    // inert and belong to no real customer.
-    if (table === 'stock_movements') continue;
-    await client.query(`delete from public.${table} where org_id = $1`, [
-      CONCURRENCY_ORG_ID,
-    ]);
-  }
+/**
+ * Clears only what can be cleared, which is holdings.
+ *
+ * A first attempt swept the catalogue too and failed:
+ *
+ *   update or delete on table "items" violates foreign key constraint
+ *   "stock_movements_item_id_fkey"
+ *
+ * The ledger is append-only by trigger, so its rows cannot be removed, and
+ * everything they reference — items, locations, units — is therefore pinned in
+ * place for as long as the movement exists. That is the design working, not an
+ * obstacle: a ledger whose referents could be deleted would be a ledger that
+ * stops meaning anything.
+ *
+ * So this test does not sweep. Its fixtures are created once under fixed ids
+ * and reused, and each run appends a couple of ledger rows to a throwaway
+ * organisation. Idempotent setup replaces cleanup.
+ */
+async function clearHoldings(client: PoolClient) {
+  await client.query(`delete from public.stock_holdings where org_id = $1`, [
+    CONCURRENCY_ORG_ID,
+  ]);
 }
 
 describe('reversal uniqueness under concurrency', () => {
@@ -75,27 +84,49 @@ describe('reversal uniqueness under concurrency', () => {
     // twice. The unique index is what actually holds.
     const setup = await pool.connect();
     const orgId = CONCURRENCY_ORG_ID;
-    const userId = randomUUID();
+    const userId = CONCURRENCY_USER_ID;
     let movementId = '';
 
     try {
-      await sweep(setup);
+      await clearHoldings(setup);
       await setup.query(
         `insert into public.organisations (id,name) values ($1,'Integrity harness')
          on conflict (id) do nothing`,
         [orgId],
       );
       await setup.query(
-        `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)`,
+        `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)
+         on conflict do nothing`,
         [orgId, userId],
       );
-      const role = await setup.query(
-        `insert into public.roles (org_id,name,permissions)
-         values ($1,'Seeded',$2::public.permission_key[]) returning id`,
-        [orgId, ALL],
+      // Idempotent in every branch, not just the create branch. A previous
+      // failed run can leave a role with no assignment, or with a stale
+      // permission set, and a setup that only fills gaps it expects will fail
+      // for reasons unrelated to the test.
+      let role = await setup.query(
+        `select id from public.roles where org_id = $1 and name = 'Seeded'`,
+        [orgId],
       );
+      if (role.rowCount === 0) {
+        role = await setup.query(
+          `insert into public.roles (org_id,name,permissions)
+           values ($1,'Seeded',$2::public.permission_key[]) returning id`,
+          [orgId, ALL],
+        );
+      } else {
+        await setup.query(
+          `update public.roles set permissions = $2::public.permission_key[]
+           where id = $1`,
+          [role.rows[0].id, ALL],
+        );
+      }
       await setup.query(
-        `insert into public.role_assignments (org_id,user_id,role_id) values ($1,$2,$3)`,
+        `insert into public.role_assignments (org_id,user_id,role_id)
+         select $1,$2,$3
+         where not exists (
+           select 1 from public.role_assignments
+           where org_id = $1 and user_id = $2 and role_id = $3
+         )`,
         [orgId, userId, role.rows[0].id],
       );
 
@@ -104,16 +135,29 @@ describe('reversal uniqueness under concurrency', () => {
       await setup.query(`select set_config('request.jwt.claims',$1,true)`, [
         JSON.stringify({ sub: userId, role: 'authenticated' }),
       ]);
-      const unit = await setup.query(
-        `select public.create_unit_of_measure('U-INT','Unit') as id`,
+
+      // Fixtures are reused across runs, because the ledger pins them.
+      let item = await setup.query(
+        `select id from public.items where org_id = $1 and code = 'INT'`,
+        [orgId],
       );
-      const item = await setup.query(
-        `select public.create_item('INT','Item',null,null,$1,'quantity') as id`,
-        [unit.rows[0].id],
+      let site = await setup.query(
+        `select id from public.locations where org_id = $1 and name = 'Integrity Site'`,
+        [orgId],
       );
-      const site = await setup.query(
-        `select public.create_location(null,'site','Integrity Site','Africa/Johannesburg') as id`,
-      );
+      if (item.rowCount === 0) {
+        const unit = await setup.query(
+          `select public.create_unit_of_measure('U-INT','Unit') as id`,
+        );
+        item = await setup.query(
+          `select public.create_item('INT','Item',null,null,$1,'quantity') as id`,
+          [unit.rows[0].id],
+        );
+        site = await setup.query(
+          `select public.create_location(null,'site','Integrity Site','Africa/Johannesburg') as id`,
+        );
+      }
+
       const m = await setup.query(
         `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3) as id`,
         [item.rows[0].id, site.rows[0].id, randomUUID()],
@@ -167,7 +211,7 @@ describe('reversal uniqueness under concurrency', () => {
       );
       expect(rows[0].q).toBe(0);
     } finally {
-      await sweep(setup).catch(() => {});
+      await clearHoldings(setup).catch(() => {});
       setup.release();
     }
   });

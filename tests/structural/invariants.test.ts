@@ -304,6 +304,9 @@ describe('structural invariants', () => {
         'has_permission',
         'is_elevated_for',
         'is_member_of',
+        // reactivate_serial — "will not reactivate another organisation's
+        //                      serial", in tests/inventory/serial-lifecycle.test.ts
+        'reactivate_serial',
         'record_movement',
         'reverse_movement',
         'set_unit_conversion',
