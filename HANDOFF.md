@@ -6,9 +6,10 @@ notices throughout this repository are integral to the work and must not be remo
 `tests/structural/authorship.test.ts` enforces this.
 
 **Stage:** Foundation complete and adversarially reviewed. **Inventory core Tasks 1–5
-complete** — units of measure, items, batches and serials, stock holdings, and the movement
-ledger. Nineteen migrations, **175 tests passing**. Remaining in the core plan: Task 6
-(transfers), Task 7 (structural gates extended), Task 8 (adversarial pass).
+complete**, then a **two-axis code review** (2026-08-20) and full remediation of everything
+it found: one confirmed cross-tenant breach and nine spec gaps, all closed. Thirty-one
+migrations, 20 test files, **250 tests**. Remaining in the core plan: Task 6 (transfers),
+Task 7 (structural gates extended), Task 8 (adversarial pass).
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
 **Handoff updated:** 2026-08-20 (supersedes the 2026-08-18 version). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
@@ -146,6 +147,15 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
 9. **Full adversarial review** — `docs/superpowers/specs/2026-08-18-full-adversarial-review.md`.
    Thirteen live attacks plus a contradiction hunt. One critical fix, one impossible build
    sequence, nine design gaps. **Read this before building anything.**
+10. **D1–D4 module boundary decisions** —
+    `docs/superpowers/specs/2026-08-20-d1-d4-module-boundary-decisions.md`. Build order,
+    capability-equals-module, module isolation enforcement, enablement versus break-glass.
+11. **Inventory core plan** — `docs/superpowers/plans/2026-08-20-steward-inventory-core.md`.
+    Tasks 1–8; 1–5 built.
+12. **Spec-gap remediation plan** —
+    `docs/superpowers/plans/2026-08-20-inventory-core-spec-gap-remediation.md`. The nine
+    spec gaps from the 2026-08-20 review, in six phases, all applied. Its closing section
+    records what the plan itself got wrong, which is the part worth reading.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -230,7 +240,7 @@ one of the reasons Pro is a go-live prerequisite.
 - Collaboration (requests, approvals, notifications) and the interface. Requests are
   deliberately NOT in the inventory core plan; they are the collaboration stage.
 
-**Test suite:** `npm test` → `vitest run`. 175 tests across 14 files, roughly 5–6 minutes:
+**Test suite:** `npm test` → `vitest run`. 250 tests across 20 files, roughly 10-12 minutes:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -512,7 +522,51 @@ table unreadable and looks identical in a migration file — it shipped that way
 before anything read a table as a client (fixed in `20260820140000`, and a structural gate
 now asserts it). And committed test data can never be fully removed: the audit log is
 append-only and references organisations with ON DELETE RESTRICT, so concurrency tests share
-one fixed sentinel organisation swept clean *before* use rather than after.
+one fixed sentinel organisation swept clean *before* use rather than after. The same
+append-only rule pins everything the ledger references — an item named by a movement cannot
+be deleted either, so such tests use idempotent setup instead of cleanup.
+
+---
+
+### The 2026-08-20 review, and what it cost
+
+A two-axis review (standards and spec, run as parallel agents) was run over the whole
+project. It found one **critical live defect** and nine spec gaps. All are fixed; the detail
+is in `docs/superpowers/plans/2026-08-20-inventory-core-spec-gap-remediation.md`, whose
+closing section deliberately records what the plan itself got wrong.
+
+**The critical one: `steward_private.reconcile_holdings` was a cross-tenant read.** It took
+the organisation as a parameter, filtered on it, checked nothing else, ran `security definer`
+(so bypassing RLS) and was granted to `authenticated`. Confirmed live before the fix: a user
+in organisation A holding an **empty permission set** called `reconcile_holdings(B)` and
+received B's location ids, item ids and stock quantities. Fixed in `20260820180000` by
+dropping the signature — the signature *was* the vulnerability.
+
+Two lessons, and the second matters more than the first:
+
+1. It was written hours after reading the 2026-08-17 fix for the same defect class. That
+   lesson had been recorded as "validate the resource before evaluating the grant", which was
+   too narrow: here there was no grant evaluation to order, because there was no check at
+   all. The durable form is the rule already in section 9 — **a security definer function
+   never accepts the acting user or the organisation as a parameter.**
+2. **The two structural gates that would have caught it were filtering on
+   `nspname = 'public'`, and the function lives in `steward_private`.** A gate with a schema
+   blind spot is not a weaker control, it is a false one: it reports success over ground it
+   never examined. Both now span both schemas, which brought `apply_holding_delta`,
+   `has_permission`, `is_member_of`, `is_elevated_for` and `write_audit` under review for the
+   first time. Every documented exception now carries a written argument, because an exception
+   without one is an oversight wearing an exemption.
+
+**The nine spec gaps**, briefly: the serial lifecycle was inert (`record_movement` never
+touched `serials`, so the state enum, its index and its terminal-state trigger were all dead
+and the trigger *could not fire*); `disposal` and `return` movement types were missing, which
+made the disposed state unreachable by construction; `occurred_at` was completely
+unvalidated, so a movement could be dated 2099 and `backdate_movement` was referenced by zero
+SQL; expired batches issued freely; `transfer_between_sites` was unreachable; FEFO was absent
+though the spec says it is "not deferred"; reversal uniqueness raced; conversion factors were
+"versioned" by comment only; and items lacked validated attributes and category-level
+availability exclusion. Plus one scope-creep finding: transfer types shipped reachable before
+the transfer machinery, so stock could leave a source and vanish.
 
 Also folded into the platform design (section 2's vertical table): six more verticals
 suggested by the author 2026-08-20 — cleaning/janitorial, vehicle fleet, facilities/PPE,

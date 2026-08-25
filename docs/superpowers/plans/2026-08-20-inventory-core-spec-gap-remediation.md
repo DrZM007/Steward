@@ -4,7 +4,9 @@
 Proprietary — see LICENSE.
 
 **Date:** 2026-08-20
-**Status:** Plan, pending self-review then implementation.
+**Status:** **Implemented.** All six phases applied and green. See "What
+implementation changed about this plan" at the end — three things were wrong or
+incomplete, and two defects were found by the tests written to look for them.
 **Origin:** the Spec axis of the 2026-08-20 two-axis code review, which found nine gaps
 between `2026-07-31-steward-core-inventory-design.md` and inventory core Tasks 1–5, plus one
 scope-creep finding.
@@ -621,6 +623,93 @@ the question.
    the recreation is verbatim and asserted by the reconciliation tests, which read through it.
 5. **FEFO changes no existing behaviour** — it adds a path. `record_movement` still accepts
    an explicit batch.
+
+---
+
+## What implementation changed about this plan
+
+Written after the fact, because a plan recording only what it got right is worth
+less to the next reader than one recording where it was wrong.
+
+### Migrations, as applied
+
+| Phase | Migration | Findings |
+|---|---|---|
+| 1 | `20260820190000_spec_gaps_phase1_foundations.sql` | A6, A3a, A9c, A5a |
+| 1 fix | `20260820191500_fix_reason_code_check_order.sql` | ordering rule |
+| 2a | `20260820200000_add_movement_types.sql` | A2 |
+| 2b | `20260820201000_spec_gaps_phase2_ledger.sql` | A3b, A5b, A6b, B1, C1 |
+| 5 | `20260820210000_spec_gaps_phase5_integrity.sql` | C3, C5 |
+| 3 | `20260820220000_spec_gaps_phase3_serial_lifecycle.sql` | A1, A8 |
+| 4 | `20260820230000_spec_gaps_phase4_fefo.sql` | A4 |
+| 4 fix | `20260820231000_fix_fefo_key_derivation.sql` | invalid uuid literal |
+| 4 fix | `20260820232000_fix_fefo_replay_idempotency.sql` | replay raised instead of returning |
+| 6 | `20260820240000_spec_gaps_phase6_items.sql` | A9a, A9b |
+| 6 fix | `20260820241000_fix_validate_attributes_org_param.sql` | org parameter removed |
+
+Phase 5 was pulled ahead of 3 and 4: small, independent, and there was no reason
+to leave two integrity holes open behind two larger pieces of work.
+
+### Three things the plan got wrong
+
+**1. `create_reason_code` shipped with its checks in the wrong order.** The plan
+specified resource-before-grant everywhere, then the migration checked the
+permission first. Its own test caught it: another organisation's location
+returned "not permitted" rather than "not found". Safe only because
+`has_permission` has validated its location argument since the 2026-08-17 fix —
+safe by inheritance rather than construction. The third appearance of this
+ordering question in the project, and the first where a wrong error message was
+the only symptom. Still a real defect: it sends a user to an administrator to
+fix something that is not broken.
+
+**2. The FEFO key derivation was invalid.** `('x' || md5(...))::uuid` is the
+idiom for a hexadecimal *bit string*, not a uuid literal, and failed on every
+call. Notable for HOW it failed — loudly, on the first call. A version returning
+a valid-but-random uuid would have passed every happy-path test and broken only
+on a retry after a dropped connection, the one moment the property protects.
+
+**3. The plan's own idempotency design was incomplete, and its test caught it.**
+Section 4.2 called deterministic per-leg keys "the single most important detail
+in phase 4". Necessary and insufficient. `issue_stock_fefo` runs *selection*
+before any leg, and on replay the stock has already moved, so selection raised
+`insufficient unexpired stock` — an error, where spec 8.3 requires success. The
+md5-derived keys cannot be reversed to find prior movements, so the grouping had
+to become a recorded fact: `stock_movements.operation_id`, checked before
+selection. Task 6's transfers will want the same column to tie a dispatch to its
+receipt.
+
+The generalisation worth keeping: **an idempotent wrapper around idempotent legs
+is still not idempotent if anything before the legs can fail on replay.**
+
+### One thing the plan got right for the wrong reason
+
+The enum split. The first probe created the enum *inside* the same transaction,
+a case Postgres 12+ exempts, so it passed for a reason unrelated to the question
+and appeared to disprove the rule. Re-probed against the real pre-existing
+`movement_type`: `unsafe use of new value "disposal"`. The conclusion held; the
+evidence did not.
+
+### A test that was passing for the wrong reason
+
+`items.test.ts > refuses to create an item without manage_item_catalogue`
+passed a bogus unit id. Once `create_item` validated the resource first — the
+correct order — the test began failing on "base unit not found", never reaching
+the permission check. It had been asserting the permission check while never
+exercising it, and would have passed on a build that had lost that check
+entirely. Rewritten to use a real unit.
+
+### Scope note
+
+Requests, approvals and notifications stay out of scope: they are the
+collaboration stage, not the inventory core. Finding A7 (flagged batches
+recorded but unsurfaced) is met minimally by the flag column and the
+`create_batch_conflicting_lot` audit action; the report and the alert belong
+with notifications.
+
+Finding A9b builds ahead of its consumer — nothing reads
+`excluded_from_availability` until cross-department discovery exists. That is
+stated in the migration too, and the justification is the spec's framing of the
+exclusion as structural, not preference.
 
 ---
 

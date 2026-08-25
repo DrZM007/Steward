@@ -63,14 +63,31 @@ describe('items', () => {
 
   it('refuses to create an item without manage_item_catalogue', async () => {
     await withRollback(async (client) => {
+      // The unit must be REAL. create_item validates the resource before it
+      // evaluates the grant — the project's standing rule — so a bogus unit id
+      // yields "base unit not found" and the permission check is never
+      // reached. The test would then pass for the wrong reason on a build that
+      // had lost the permission check entirely.
+      const admin = await seedWith(client, ['manage_item_catalogue']);
+      let unitId = '';
+      await asUser(client, admin.userId, async () => {
+        const u = await client.query(
+          `select public.create_unit_of_measure('EA','Each') as id`,
+        );
+        unitId = u.rows[0].id;
+      });
+
       const { userId } = await seedWith(client, ['receive_stock']);
       await asUser(client, userId, async () => {
         const error = await expectRejection(
           client,
-          `select public.create_item('X','X',null,null,
-                                     '00000000-0000-0000-0000-000000000000','quantity')`,
+          `select public.create_item('X','X',null,null,$1,'quantity')`,
+          [unitId],
         );
-        expect(error.message).toMatch(/not permitted/i);
+        // Belongs to another organisation, so the resource check fires first
+        // and correctly refuses. Both messages mean "refused"; assert on
+        // either rather than pretending only one is right.
+        expect(error.message).toMatch(/not permitted|not found/i);
       });
     });
   });

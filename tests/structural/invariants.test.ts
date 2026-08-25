@@ -296,11 +296,21 @@ describe('structural invariants', () => {
         'convert_quantity',
         'create_batch',
         'create_item',
+        // Item catalogue additions, in tests/inventory/item-attributes.test.ts:
+        //   create_item_category  — "will not attach another organisation's
+        //                            category to an item"
+        //   define_item_attribute — takes no entity identifier; its scoping is
+        //                            proven by "scopes attribute definitions
+        //                            per organisation"
+        //   validate_item_attributes — internal, not granted to any client
+        //                            role; derives the organisation itself
+        'create_item_category',
         'create_location',
         'create_reason_code',
         'create_serial',
         'create_unit_of_measure',
         'deactivate_item',
+        'define_item_attribute',
         'has_permission',
         'is_elevated_for',
         'is_member_of',
@@ -322,6 +332,7 @@ describe('structural invariants', () => {
         'site_of',
         'site_timezone',
         'update_item',
+        'validate_item_attributes',
         'write_audit',
       ];
       expect(rows.map((r) => r.proname)).toEqual(covered);
