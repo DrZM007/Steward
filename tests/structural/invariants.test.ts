@@ -283,6 +283,12 @@ describe('structural invariants', () => {
       //                        a foreign or absent location yields the 'UTC'
       //                        fallback, proven by "falls back to UTC for a
       //                        location with no site ancestor".
+      //   site_of            — same shape as site_timezone: joins the location
+      //                        to its site within one org_id and returns a
+      //                        site id the caller must already be able to see
+      //                        to have supplied the location. Exercised by the
+      //                        cross-site transfer tests in
+      //                        tests/inventory/ledger-rules.test.ts.
       const covered = [
         'apply_holding_delta',
         'assign_role',
@@ -301,6 +307,7 @@ describe('structural invariants', () => {
         'record_movement',
         'reverse_movement',
         'set_unit_conversion',
+        'site_of',
         'site_timezone',
         'update_item',
         'write_audit',

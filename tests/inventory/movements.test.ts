@@ -395,7 +395,7 @@ describe('reversal', () => {
           `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3) as id`,
           [itemId, siteId, randomUUID()],
         );
-        await client.query(`select public.reverse_movement($1,'keyed in error')`, [
+        await client.query(`select public.reverse_movement($1,'correction')`, [
           receipt.rows[0].id,
         ]);
         expect(await heldAt(client, siteId, itemId)).toBe(0);
@@ -412,7 +412,7 @@ describe('reversal', () => {
           `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3) as id`,
           [itemId, siteId, randomUUID()],
         );
-        await client.query(`select public.reverse_movement($1,'keyed in error')`, [
+        await client.query(`select public.reverse_movement($1,'correction')`, [
           receipt.rows[0].id,
         ]);
         // Both the original and its reversal survive: the trail shows what
@@ -451,7 +451,7 @@ describe('reversal', () => {
         );
         const error = await expectRejection(
           client,
-          `select public.reverse_movement($1,'too late')`,
+          `select public.reverse_movement($1,'correction')`,
           [receipt.rows[0].id],
         );
         expect(error.message).toMatch(/insufficient|no longer intact|negative/i);
@@ -468,12 +468,12 @@ describe('reversal', () => {
           `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3) as id`,
           [itemId, siteId, randomUUID()],
         );
-        await client.query(`select public.reverse_movement($1,'first')`, [
+        await client.query(`select public.reverse_movement($1,'correction')`, [
           receipt.rows[0].id,
         ]);
         const error = await expectRejection(
           client,
-          `select public.reverse_movement($1,'second')`,
+          `select public.reverse_movement($1,'correction')`,
           [receipt.rows[0].id],
         );
         expect(error.message).toMatch(/already been reversed/i);
@@ -497,7 +497,7 @@ describe('reversal', () => {
       await asUser(client, a.userId, async () => {
         const error = await expectRejection(
           client,
-          `select public.reverse_movement($1,'not mine')`,
+          `select public.reverse_movement($1,'correction')`,
           [foreignMovement],
         );
         expect(error.message).toMatch(/not found/i);
