@@ -304,11 +304,20 @@ describe('structural invariants', () => {
         'has_permission',
         'is_elevated_for',
         'is_member_of',
+        // FEFO, in tests/inventory/fefo.test.ts:
+        //   select_batches_fefo — "will not select from another
+        //                          organisation's location"
+        //   issue_stock_fefo    — issues only through record_movement, which
+        //                          re-validates every identifier; its own
+        //                          scoping is proven by "refuses without
+        //                          issue_stock" and the selection test above.
+        'issue_stock_fefo',
         // reactivate_serial — "will not reactivate another organisation's
         //                      serial", in tests/inventory/serial-lifecycle.test.ts
         'reactivate_serial',
         'record_movement',
         'reverse_movement',
+        'select_batches_fefo',
         'set_unit_conversion',
         'site_of',
         'site_timezone',
