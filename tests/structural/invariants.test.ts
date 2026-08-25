@@ -68,6 +68,107 @@ describe('structural invariants', () => {
     });
   });
 
+  it('validates the resource before evaluating the grant, in every function', async () => {
+    // THE ORDERING RULE, now enforced rather than merely written down.
+    //
+    // "A permission check that takes a resource identifier must validate the
+    // resource before it evaluates the grant" has been documented since the
+    // 2026-08-17 cross-tenant fix, restated in two plans, and BROKEN FOUR
+    // SEPARATE TIMES since: create_location (2026-08-17), create_reason_code
+    // (20260820191500), update_item (20260820241000), and the ordering inside
+    // create_item that only came right on the third attempt.
+    //
+    // A convention written four times and broken four times is not a
+    // convention. This gate converts it into a build failure.
+    //
+    // It is a TEXT HEURISTIC and says so plainly: it reads each function body
+    // from pg_get_functiondef and asserts that where a has_permission call is
+    // HANDED A RESOURCE, an org-scoped existence check appears before it. It
+    // cannot understand control flow, so it will not catch every ordering
+    // mistake — but it catches the exact shape that has recurred, which beats
+    // a perfect check nobody writes.
+    //
+    // Only a has_permission carrying a real resource argument counts. A null
+    // second argument is an organisation-wide check with no resource to
+    // validate first, so ordering cannot create the cross-tenant hole there.
+    //
+    // TWO CONTROLS, because this gate was BROKEN AND PASSING when first
+    // written. The original pattern contained `{0,400?}` — a malformed
+    // quantifier — so the regex never matched, resourceAt was always -1, and
+    // the gate could not fire. It reported success over ground it never
+    // examined: precisely the failure that let the site_timezone waiver hide a
+    // live cross-tenant leak. A gate must prove it can FAIL before its passing
+    // means anything, so both controls below run every time.
+    await withRollback(async (client) => {
+      // Positive control: an ordering violation the gate must catch.
+      await client.query(`
+        create function pg_temp._ordering_probe_bad(p_location_id uuid) returns void
+        language plpgsql security definer set search_path = '' as $fn$
+        declare v_org_id uuid; begin
+          v_org_id := steward_private.current_org_id();
+          if not steward_private.has_permission('manage_locations', p_location_id) then
+            raise exception 'not permitted'; end if;
+          if not exists (select 1 from public.locations l
+                         where l.id = p_location_id and l.org_id = v_org_id) then
+            raise exception 'not found'; end if;
+        end; $fn$;
+      `);
+      // Negative control: the same function, correctly ordered.
+      await client.query(`
+        create function pg_temp._ordering_probe_good(p_location_id uuid) returns void
+        language plpgsql security definer set search_path = '' as $fn$
+        declare v_org_id uuid; begin
+          v_org_id := steward_private.current_org_id();
+          if not exists (select 1 from public.locations l
+                         where l.id = p_location_id and l.org_id = v_org_id) then
+            raise exception 'not found'; end if;
+          if not steward_private.has_permission('manage_locations', p_location_id) then
+            raise exception 'not permitted'; end if;
+        end; $fn$;
+      `);
+
+      const { rows } = await client.query(`
+        select n.nspname, p.proname, pg_get_functiondef(p.oid) as body
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where (n.nspname in ('public','steward_private') or n.nspname like 'pg_temp%')
+          and p.prosecdef
+          and pg_get_functiondef(p.oid) like '%has_permission%'
+        order by p.proname
+      `);
+
+      // An org-scoped resource check: an existence test or a select-into
+      // constrained by the caller's DERIVED organisation.
+      const RESOURCE =
+        /not\s+exists\s*\([\s\S]{0,600}?org_id\s*=\s*v_org_id|select[\s\S]{0,200}?\sinto\s[\s\S]{0,600}?org_id\s*=\s*v_org_id/;
+      // The second argument is CAPTURED and compared, not excluded with a
+      // lookahead: `\s*` backtracks past the whitespace and a lookahead then
+      // succeeds against " null)", which silently spared five correct
+      // functions in an earlier attempt at this gate.
+      const GRANT_CALL = /has_permission\s*\(\s*'[^']*'\s*,\s*([^)\s]+)\s*\)/g;
+
+      const flagged: string[] = [];
+      for (const fn of rows as Array<{ proname: string; body: string }>) {
+        let firstScoped = -1;
+        for (const m of fn.body.matchAll(GRANT_CALL)) {
+          if (m[1].toLowerCase() !== 'null') {
+            firstScoped = m.index ?? -1;
+            break;
+          }
+        }
+        if (firstScoped < 0) continue;
+        const r = fn.body.match(RESOURCE);
+        if (r && (r.index ?? 0) > firstScoped) flagged.push(fn.proname);
+      }
+
+      // The gate must demonstrate it works before its verdict counts.
+      expect(flagged).toContain('_ordering_probe_bad');
+      expect(flagged).not.toContain('_ordering_probe_good');
+
+      expect(flagged.filter((n) => !n.startsWith('_ordering_probe'))).toEqual([]);
+    });
+  });
+
   it('grants authenticated SELECT on every org-scoped table', async () => {
     // The complement of the gate above, and the half that was missing when
     // units_of_measure, unit_conversions and items shipped with a correct
@@ -276,19 +377,45 @@ describe('structural invariants', () => {
       //   create_reason_code — "will not scope a reason code to another
       //                        organisation's location", in
       //                        tests/inventory/reason-codes.test.ts.
-      //   site_timezone      — takes a location id but returns only a
-      //                        timezone string, and joins the location to its
-      //                        site within one org_id. There is no
-      //                        organisation-specific fact in a timezone name;
-      //                        a foreign or absent location yields the 'UTC'
-      //                        fallback, proven by "falls back to UTC for a
-      //                        location with no site ancestor".
-      //   site_of            — same shape as site_timezone: joins the location
-      //                        to its site within one org_id and returns a
-      //                        site id the caller must already be able to see
-      //                        to have supplied the location. Exercised by the
-      //                        cross-site transfer tests in
-      //                        tests/inventory/ledger-rules.test.ts.
+      //   site_timezone, site_of
+      //                      — covered by tests/inventory/tenant-isolation.test.ts
+      //                        "refuses a location belonging to another
+      //                        organisation" and "refuses a caller who belongs
+      //                        to no organisation at all".
+      //
+      //     THE PREVIOUS WAIVER HERE WAS FALSE, and is kept on the record
+      //     because the way it failed matters more than the bug it hid.
+      //     It read: "a foreign or absent location yields the 'UTC' fallback,
+      //     proven by 'falls back to UTC for a location with no site
+      //     ancestor'". Absent, yes. Foreign, NO — and the test cited as proof
+      //     only ever exercised the absent case. A caller belonging to no
+      //     organisation retrieved a victim tenant's real timezone
+      //     (Asia/Tokyo) and pivoted a child location id to the parent site id
+      //     they never held. Neither function consulted current_org_id() at
+      //     all; the org predicate compared the location's org to itself.
+      //     Fixed in 20260820250000.
+      //
+      //     The lesson this list now enforces: a waiver is only as strong as
+      //     the probe behind it. Prose that sounds careful, citing a test that
+      //     exercises a different case, is worse than no waiver — it makes the
+      //     gate report success over ground nobody looked at. Every entry
+      //     below must name a test that exercises THE CROSS-ORG CASE
+      //     specifically, not merely a nearby one.
+      //
+      //     RE-VERIFIED BY PROBE on 2026-08-20, not by re-reading. An attacker
+      //     in a different organisation holding no permissions called each
+      //     waived function against victim identifiers:
+      //       is_member_of / is_elevated_for  -> false (answer about the
+      //             CALLER; the only fact revealed is one they already know)
+      //       has_permission at a foreign site -> false (the 2026-08-17
+      //             location fix holds)
+      //       uuid_to_label -> a label derived from the uuid the caller
+      //             themselves supplied; no lookup, nothing revealed
+      //       apply_holding_delta -> permission denied for function
+      //       validate_item_attributes -> permission denied for function
+      //     The last two confirm the "not granted to any client role"
+      //     argument empirically rather than by assertion. No victim row was
+      //     written or read.
       const covered = [
         'apply_holding_delta',
         'assign_role',
@@ -326,6 +453,14 @@ describe('structural invariants', () => {
         //                      serial", in tests/inventory/serial-lifecycle.test.ts
         'reactivate_serial',
         'record_movement',
+        // record_movement_impl — the full ledger write, carrying
+        //   p_operation_id. NOT granted to any client role, which is asserted
+        //   by "record_movement_impl is not callable by any client role" in
+        //   tests/inventory/ledger-integrity.test.ts rather than claimed here.
+        //   Its cross-scope behaviour is the same as record_movement's, which
+        //   delegates to it, and is covered by "will not move stock at another
+        //   organisation's location" in tests/inventory/movements.test.ts.
+        'record_movement_impl',
         'reverse_movement',
         'select_batches_fefo',
         'set_unit_conversion',
