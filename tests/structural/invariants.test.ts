@@ -272,6 +272,17 @@ describe('structural invariants', () => {
       //   write_audit         — derives the organisation itself and takes no
       //                         entity identifier it does not also write.
       //                         Covered by tests/foundation/audit.test.ts.
+      // Spec-gap remediation additions:
+      //   create_reason_code — "will not scope a reason code to another
+      //                        organisation's location", in
+      //                        tests/inventory/reason-codes.test.ts.
+      //   site_timezone      — takes a location id but returns only a
+      //                        timezone string, and joins the location to its
+      //                        site within one org_id. There is no
+      //                        organisation-specific fact in a timezone name;
+      //                        a foreign or absent location yields the 'UTC'
+      //                        fallback, proven by "falls back to UTC for a
+      //                        location with no site ancestor".
       const covered = [
         'apply_holding_delta',
         'assign_role',
@@ -280,6 +291,7 @@ describe('structural invariants', () => {
         'create_batch',
         'create_item',
         'create_location',
+        'create_reason_code',
         'create_serial',
         'create_unit_of_measure',
         'deactivate_item',
@@ -289,6 +301,7 @@ describe('structural invariants', () => {
         'record_movement',
         'reverse_movement',
         'set_unit_conversion',
+        'site_timezone',
         'update_item',
         'write_audit',
       ];
