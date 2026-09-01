@@ -498,8 +498,20 @@ Two, both found by changes that should not have affected them:
 - **D4** `site_of`/`site_timezone` could use `subpath` equality rather than a
   GiST subtree search.
 - **D6** `select_batches_fefo`'s window function is unbounded.
-- **D7** extract `record_movement`'s validation into named helpers; it carries
-  fourteen concepts.
+- ~~**D7** extract `record_movement`'s validation into named helpers~~ — **DONE.**
+  Five helpers extracted (`validate_tracking_mode`, `resolve_required_permission`,
+  `check_batch_expiry`, `next_serial_state`, `validate_serial_placement`), each
+  independently tested. The orchestrator went from ~350 lines of sequence-plus-policy
+  to ~140 lines of sequence. Behaviour unchanged by design: every pre-existing test
+  passed untouched, and the only failure was the structural gate demanding the new
+  functions be registered.
+
+  **The durable part is where the reasoning now lives.** Rationale moved into
+  `comment on function`, which is stored separately from the body and survives
+  `create or replace`. The in-transit permission rule had been deleted by two
+  successive copy-paste rewrites and re-added by hand twice; it now has both a
+  function comment a rewrite cannot reach and a direct test, where before it
+  existed only as prose.
 - **D8** remove ~950 lines of grant ceremony now proven unnecessary.
 - **C4** `convert_quantity` anchors discreteness to the wrong side.
 - **C6** attribute definitions per category, movement attributes, FEFO routing,

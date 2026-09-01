@@ -5,14 +5,30 @@ Proprietary — see [LICENSE](LICENSE) and [AUTHORSHIP.md](AUTHORSHIP.md). Autho
 notices throughout this repository are integral to the work and must not be removed;
 `tests/structural/authorship.test.ts` enforces this.
 
-**Stage:** Foundation complete and adversarially reviewed. **Inventory core Tasks 1–5
-complete**, then a **two-axis code review** (2026-08-20) and full remediation of everything
-it found: one confirmed cross-tenant breach and nine spec gaps, all closed. Thirty-one
-migrations, 20 test files, **250 tests**. Remaining in the core plan: Task 6 (transfers),
-Task 7 (structural gates extended), Task 8 (adversarial pass).
+**Stage:** Foundation complete. **Inventory core Tasks 1–5 complete**, then **two full
+review rounds** (2026-08-20) and complete remediation of both. Round one, two axes, found a
+confirmed cross-tenant breach and nine spec gaps. Round two, four axes, reviewed the
+remediation itself and found seven more confirmed defects — **five of them introduced by the
+round-one fixes**. All closed. **43 migrations, 25 test files, 301 tests, all passing.**
+
+Remaining in the core plan: Task 6 (transfers), Task 7 (structural gates extended), Task 8
+(adversarial pass).
+
+**→ For the next session, read
+[`docs/superpowers/SESSION-HANDOFF-2026-08-20.md`](docs/superpowers/SESSION-HANDOFF-2026-08-20.md)
+first.** It carries every decision, every mistake and its cost, the full open-work list in
+priority order, and the environment traps. This file is the project-level companion.
+
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
 **Handoff updated:** 2026-08-20 (supersedes the 2026-08-18 version). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
+
+> **⚠ NOTHING IS PUSHED.** All 20 commits sit on local `master`; the remote
+> (`github.com/DrZM007/Steward.git`) is untouched. A POPIA and secrets scan was run on
+> 2026-08-20 and came back **clean** — no participant or specimen identifiers, no staff or
+> organisation names, no share paths, no secrets in files or in git history, `.env` correctly
+> ignored. Nothing needs scrubbing. **The decision to push is deliberately left to the
+> author**, who asked to answer it in the next session. Do not push unprompted.
 
 ---
 
@@ -152,10 +168,19 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     capability-equals-module, module isolation enforcement, enablement versus break-glass.
 11. **Inventory core plan** — `docs/superpowers/plans/2026-08-20-steward-inventory-core.md`.
     Tasks 1–8; 1–5 built.
-12. **Spec-gap remediation plan** —
+12. **Spec-gap remediation plan (round one)** —
     `docs/superpowers/plans/2026-08-20-inventory-core-spec-gap-remediation.md`. The nine
-    spec gaps from the 2026-08-20 review, in six phases, all applied. Its closing section
+    spec gaps from the first review, in six phases, all applied. Its closing section
     records what the plan itself got wrong, which is the part worth reading.
+13. **Review round two remediation plan** —
+    `docs/superpowers/plans/2026-08-20-review-round-two-remediation.md`. The four-axis review
+    of the round-one remediation: seven confirmed defects, five of them introduced by those
+    very fixes. Closing section records the three mistakes made while fixing the mistakes.
+14. **Session handoff** —
+    `docs/superpowers/SESSION-HANDOFF-2026-08-20.md`. **The document to read first.**
+    Complete state, every decision and its reasoning, every mistake and its cost, the open
+    work in priority order, and the environment traps that will otherwise be rediscovered
+    the hard way.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -215,8 +240,8 @@ future non-bypassing role.
 - Supabase CLI scaffolded; `supabase init` run; `config.toml` committed.
 - Repo linked to `steward-dev` (link state is gitignored — it is per-developer).
 - `.env` working, verified by live connection.
-- **Foundation Tasks 0–7 complete, then inventory core Tasks 1–5.** Nineteen migrations
-  applied, 175 tests passing.
+- **Foundation Tasks 0–7, inventory core Tasks 1–5, and two complete review-remediation
+  rounds.** 43 migrations applied, 301 tests passing across 25 files.
 - **Implementation review (2026-08-07)** —
   `docs/superpowers/specs/2026-08-07-implementation-review.md`. Five defects found in
   shipped code, one critical and live, all fixed and covered by tests. Read it before
@@ -233,6 +258,10 @@ pooler. It is not a credentials problem. Check project status and restore it. Th
 one of the reasons Pro is a go-live prerequisite.
 
 **Not done:**
+- **Performance and conformance items still open after round two**: D2 pagination (the
+  largest gap), D3 round trips, D4 subtree-versus-equality lookup, D6 unbounded FEFO window,
+  D8 grant ceremony removal, C4 conversion discreteness anchor. Full detail and priority
+  order in `docs/superpowers/SESSION-HANDOFF-2026-08-20.md` §6.
 - **Inventory core Tasks 6–8: transfers, extended structural gates, the adversarial pass.**
 - Task checkboxes in the plan files are still unchecked. Reconcile or ignore — the tests
   passing is the real record.
@@ -240,7 +269,14 @@ one of the reasons Pro is a go-live prerequisite.
 - Collaboration (requests, approvals, notifications) and the interface. Requests are
   deliberately NOT in the inventory core plan; they are the collaboration stage.
 
-**Test suite:** `npm test` → `vitest run`. 250 tests across 20 files, roughly 10-12 minutes:
+**Seven permission keys are defined but referenced by no SQL**, because they gate features
+not yet built: `view_stock_detail`, `view_cross_department_availability`, `raise_request`,
+`approve_request`, `perform_stocktake`, `manage_users`, `manage_roles`. That is by design —
+the enum was written once so the permission model would not need migrating every stage — but
+it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
+that list unreferenced for months and turned out to be a real hole.
+
+**Test suite:** `npm test` → `vitest run`. **301 tests across 25 files, roughly 11-13 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -301,6 +337,31 @@ scheduled report delivery by email.
 - Usability constraint: staff may have very low computer literacy. The system carries the
   complexity — FEFO picks the batch, users speak in the units they physically handle,
   screens are tasks not tables.
+
+**Added 2026-08-20, each earned by a confirmed defect. Full reasoning in
+`docs/superpowers/SESSION-HANDOFF-2026-08-20.md` §4–5.**
+
+- **Prefer a structural guard to a careful function body.** Six defects were introduced
+  this session while fixing defects, three of them cross-tenant leaks, and every one came
+  from writing a check rather than a constraint. A check makes a failure legible; a
+  constraint makes it impossible.
+- **Validate the resource before evaluating the grant.** Broken four times. Now enforced by
+  a structural test that carries its own positive and negative controls.
+- **A gate must prove it can fail before its passing means anything.** The ordering gate was
+  written with a malformed quantifier, could not fire at all, and passed for it — the same
+  failure as the false waiver it was written to prevent.
+- **A waiver is only as strong as the probe behind it.** A `site_timezone` waiver cited a
+  test that exercised the *absent*-location case and claimed it covered the *foreign* one.
+  It hid a live cross-tenant leak. Every waiver now names a test exercising the cross-org
+  case specifically, and every one has been re-probed rather than re-read.
+- **Removing a dangerous parameter beats validating it.** A signature that accepts an
+  organisation is the vulnerability, not its misuse. Five documented exceptions remain, each
+  granted to no client role, each argued *and* asserted by test.
+- **On an append-only table there is no afterwards.** Nothing can be stamped onto a
+  `stock_movements` row after insert. This has caught two separate attempts.
+- **A guard that only ever blocks is an outage.** Test the case that must be permitted as
+  carefully as the case that must be refused.
+- **Security fixes ship alone**, in their own migration and commit.
 
 ---
 
@@ -477,7 +538,31 @@ and backdating, and erasing a trail by deleting its organisation.
 
 ## 13. Next action
 
-**The foundation is finished.** Tasks 0–7 complete, thirteen migrations, 110 tests.
+**→ Start here: [`docs/superpowers/SESSION-HANDOFF-2026-08-20.md`](docs/superpowers/SESSION-HANDOFF-2026-08-20.md)**,
+section 6, which lists the open work in priority order with the reasoning for that order.
+
+**Recommended next, in this order:**
+
+1. **D2 — pagination.** The largest remaining scale gap. Zero keyset pagination exists
+   anywhere against a spec requiring it "on every list", and `authenticated` holds unbounded
+   `SELECT` on six tables including the ledger.
+2. **D3 — round trips.** `record_movement` makes ~24 per movement, five of them reads of
+   `locations`. Now much easier than before the D7 extraction, because those reads sit in
+   named helpers.
+3. **D4, D6, D8, C4** — the remaining performance and conformance items, all small.
+4. **Then Task 6 (transfers)**, which the original inventory core plan left open.
+   `stock_movements.operation_id` was built with transfers in mind and will tie a dispatch
+   to its receipt.
+
+**Deferred deliberately, with reasons recorded**: per-category item attributes and movement
+attributes, FEFO routing (an interface promise, not a database one), a configurable
+backdating window, and the flagged-batch report. None are bugs.
+
+---
+
+### Historical note — the foundation
+
+Tasks 0–7 complete, thirteen migrations, 110 tests.
 
 **D1–D4 decided 2026-08-20** —
 `docs/superpowers/specs/2026-08-20-d1-d4-module-boundary-decisions.md`. Summary: inventory
