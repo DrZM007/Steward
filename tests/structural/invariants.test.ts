@@ -420,6 +420,14 @@ describe('structural invariants', () => {
         'apply_holding_delta',
         'assign_role',
         'begin_owner_elevation',
+        // The D7 movement helpers (20260820300000). Each is a pure decision
+        // over values the caller already supplied, or an org-scoped lookup
+        // through site_timezone; none reveals anything a caller could not
+        // already reach. Covered directly by
+        // tests/inventory/movement-helpers.test.ts, which is the point of
+        // extracting them — the in-transit permission fallback now has a test
+        // rather than only a comment.
+        'check_batch_expiry',
         'convert_quantity',
         'create_batch',
         'create_item',
@@ -449,6 +457,7 @@ describe('structural invariants', () => {
         //                          scoping is proven by "refuses without
         //                          issue_stock" and the selection test above.
         'issue_stock_fefo',
+        'next_serial_state',
         // reactivate_serial — "will not reactivate another organisation's
         //                      serial", in tests/inventory/serial-lifecycle.test.ts
         'reactivate_serial',
@@ -474,6 +483,7 @@ describe('structural invariants', () => {
         //   reveal another organisation's reason-code vocabulary" in
         //   tests/inventory/spec-conformance.test.ts.
         'resolve_reason_code',
+        'resolve_required_permission',
         'reverse_movement',
         'select_batches_fefo',
         'set_unit_conversion',
@@ -481,6 +491,7 @@ describe('structural invariants', () => {
         'site_timezone',
         'update_item',
         'validate_item_attributes',
+        'validate_serial_placement',
         'write_audit',
       ];
       expect(rows.map((r) => r.proname)).toEqual(covered);
