@@ -535,15 +535,23 @@ describe('reconciliation', () => {
       // An attacker with no permissions at all.
       const attacker = await seedWith(client, []);
       await asUser(client, attacker.userId, async () => {
+        // Handing it an ORGANISATION id is refused. Note the assertion has
+        // moved from "does not exist" to "not found": when this regression was
+        // first written no single-argument signature existed at all, so the
+        // uuid could not be passed. 20260820280000 introduced
+        // reconcile_holdings(location, item), so the call now type-checks and
+        // is refused on scope instead — a different message for the same
+        // correct outcome. Asserting the refusal rather than the old wording
+        // keeps the test about the behaviour it exists to protect.
         const gone = await expectRejection(
           client,
           `select * from steward_private.reconcile_holdings($1)`,
           [victim.orgId],
         );
-        expect(gone.message).toMatch(/does not exist/i);
+        expect(gone.message).toMatch(/not found in this organisation/i);
 
-        // The parameterless form is permission-gated, and scoped to the
-        // caller's own organisation regardless.
+        // And the unscoped form is refused for lack of permission, before it
+        // can reach the whole-ledger scan.
         const denied = await expectRejection(
           client,
           `select * from steward_private.reconcile_holdings()`,
@@ -570,8 +578,17 @@ describe('reconciliation', () => {
 
       const mine = await seedWith(client, [...ALL, 'view_reports']);
       await asUser(client, mine.userId, async () => {
+        // Scoped to my OWN location. Reconciliation now requires a scope
+        // (20260820280000): the unbounded whole-organisation form scans the
+        // entire ledger and is reserved for scheduled and owner-tier use.
+        const { itemId, siteId } = await seedStockContext(client, 'O-02');
+        await client.query(
+          `select public.record_movement($1,null,$2,4,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()],
+        );
         const { rows } = await client.query(
-          `select count(*)::int as n from steward_private.reconcile_holdings()`,
+          `select count(*)::int as n from steward_private.reconcile_holdings($1)`,
+          [siteId],
         );
         expect(rows[0].n).toBe(0);
       });
@@ -596,10 +613,12 @@ describe('reconciliation', () => {
           [itemId, siteId, randomUUID()],
         );
         // Reconciliation derives the organisation from auth.uid(), so it must
-        // be called as the user rather than as postgres.
+        // be called as the user rather than as postgres — and must name a
+        // scope, since 20260820280000 refuses the unbounded whole-ledger form.
         const { rows } = await client.query(
           `select count(*)::int as discrepancies
-           from steward_private.reconcile_holdings()`,
+           from steward_private.reconcile_holdings($1)`,
+          [siteId],
         );
         expect(rows[0].discrepancies).toBe(0);
       });
@@ -639,7 +658,8 @@ describe('reconciliation', () => {
       await asUser(client, userId, async () => {
         const { rows } = await client.query(
           `select count(*)::int as discrepancies
-           from steward_private.reconcile_holdings()`,
+           from steward_private.reconcile_holdings($1)`,
+          [siteId],
         );
         expect(rows[0].discrepancies).toBe(1);
       });

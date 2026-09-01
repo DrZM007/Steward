@@ -452,6 +452,12 @@ describe('structural invariants', () => {
         // reactivate_serial — "will not reactivate another organisation's
         //                      serial", in tests/inventory/serial-lifecycle.test.ts
         'reactivate_serial',
+        'reconcile_holdings',
+        // reconcile_holdings_full — whole-organisation scan, NOT granted to
+        //   any client role. Asserted by "reconcile_holdings_full is not
+        //   callable by any client role" in
+        //   tests/inventory/reconciliation-scale.test.ts, not claimed here.
+        'reconcile_holdings_full',
         'record_movement',
         // record_movement_impl — the full ledger write, carrying
         //   p_operation_id. NOT granted to any client role, which is asserted
@@ -527,11 +533,19 @@ describe('structural invariants', () => {
       // function returned another organisation's DATA.
       //
       // Renaming a parameter to slip past this gate would be the wrong fix.
+      // reconcile_holdings_full(p_org_id) is the fourth exception, and it
+      // carries the same argument as apply_holding_delta: it is granted to NO
+      // client role, so the parameter is a value supplied by a trusted
+      // scheduled caller rather than a scope asserted by an untrusted one.
+      // Granting it to authenticated would restore BOTH the denial of service
+      // (a full-ledger scan, measured at ~5s per 2M movements) and a
+      // cross-tenant read, in one step. Asserted by test, not by this comment.
       const allowed = [
         'apply_holding_delta',
         'begin_owner_elevation',
         'is_elevated_for',
         'is_member_of',
+        'reconcile_holdings_full',
       ];
       expect(rows.map((r) => r.proname)).toEqual(allowed);
     });
