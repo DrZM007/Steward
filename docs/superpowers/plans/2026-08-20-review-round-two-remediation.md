@@ -4,7 +4,9 @@
 Proprietary — see LICENSE.
 
 **Date:** 2026-08-20
-**Status:** Plan. **Not implemented. Awaiting approval.**
+**Status:** Phases A, B, E, D1, D5 and C **implemented**. See "Implementation
+record" at the end for what shipped, what each phase cost, and the three
+mistakes made while fixing the mistakes.
 **Origin:** the four-axis review of `57958bf..HEAD` (Standards, Spec, Security, Performance
 and Architecture), run over the seven commits that fixed the *first* review.
 
@@ -415,6 +417,93 @@ second pass. Phases A and B are live defects; E is what stops us doing this a th
    report). Drop `_from_idx` and `_batch_idx`, which are queried by nothing and are pure
    write amplification on the hottest-write table.
 3. **Scope — A, B and E now**, as three separate commits. C and D follow as a second pass.
+
+---
+
+Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
+
+---
+
+## Implementation record
+
+Written after the work, because a plan that records only its intentions is
+worth less than one that records what the intentions cost.
+
+### What shipped
+
+| Commit | Phase | Findings closed |
+|---|---|---|
+| `5ce0d31` | A — security, alone | F1 cross-tenant leak (HIGH), F4 reversal privilege (MEDIUM) |
+| `bc705cb` | B — integrity | F3 serial in two locations, F2 operation_id poisoning, W2 replay-with-different-args |
+| `2629155` | E — recurrence | ordering gate with both controls, `create_location` fixed at source |
+| `efe2fd7` | D1 + D5 | reconciliation denial of service, ledger `seq`, index hygiene |
+| *(this)* | C | C2 department reason codes, C3 discrete quantities, C5 expiry via adjustment, C1 `update_item` ordering |
+
+### Three mistakes made while fixing the mistakes
+
+**1. The ordering gate was broken and passing.** Its pattern contained
+`{0,400?}` — a malformed quantifier — so the regex never matched and the gate
+could not fire under any circumstances. It reported a clean bill of health over
+ground it never examined: the *identical* failure to the `site_timezone` waiver
+that hid a live cross-tenant leak, reproduced inside the very change written to
+prevent it, about ninety minutes later.
+
+Caught only by applying this project's own rule — a check reporting an absence
+must first prove it can detect a presence — and giving the gate a deliberately
+broken function to catch. It caught nothing. **Both controls are now permanent
+parts of the test**, so the gate must prove it can fail before its passing
+means anything.
+
+**2. A closing `UPDATE` on an append-only table.** The operation fingerprint
+was first written as an update stamped after the legs were inserted, on a table
+made append-only by trigger three phases earlier. It would have failed on every
+call. This is the *second* time in this project that the reflex "stamp it
+afterwards" has been reached for on a table that has no afterwards — the first
+was `reverses_id` in 20260820170000. The tell is now recorded in the migration
+so the third time is caught by reading.
+
+**3. A guard that only blocked.** The first serial-arrival check refused
+legitimate transfers, because the serial is held at the source and the source
+is not the destination. Caught by the test written for exactly that case. A
+guard that only ever blocks is an outage rather than a guard, and the permitted
+case deserves a test as much as the refused one.
+
+### What the gate found once it worked
+
+`create_location` — the **original** instance of the ordering defect, from
+2026-08-17. HANDOFF records it as "saved by independently re-checking the
+parent's organisation", which is accurate and is the whole problem: mitigated,
+never fixed, its safety resting entirely on `has_permission` being repaired
+later. Four functions copied that shape afterwards, which is what happens when
+the broken example stays standing.
+
+### Tests that were passing for the wrong reason
+
+Two, both found by changes that should not have affected them:
+
+- **The UTC-fallback test** called `site_timezone` as `postgres`, a caller with
+  no organisation, and asserted the fallback. It was not proving the location
+  was absent; it was proving the function never looked at the caller — and it
+  was the very test cited to waive `site_timezone` from the gate.
+- **`refuses to create an item without manage_item_catalogue`** passed a bogus
+  unit id, so once the resource check correctly ran first it never reached the
+  permission check it claimed to assert.
+
+### Still open
+
+- **D2 pagination** — no keyset pagination anywhere, against a spec requiring it
+  "on every list". The largest remaining scale gap.
+- **D3** `record_movement` makes ~24 table round trips per movement, including
+  five reads of `locations`.
+- **D4** `site_of`/`site_timezone` could use `subpath` equality rather than a
+  GiST subtree search.
+- **D6** `select_batches_fefo`'s window function is unbounded.
+- **D7** extract `record_movement`'s validation into named helpers; it carries
+  fourteen concepts.
+- **D8** remove ~950 lines of grant ceremony now proven unnecessary.
+- **C4** `convert_quantity` anchors discreteness to the wrong side.
+- **C6** attribute definitions per category, movement attributes, FEFO routing,
+  configurable backdating window — all deferred with reasons in section C6.
 
 ---
 

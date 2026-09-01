@@ -467,6 +467,13 @@ describe('structural invariants', () => {
         //   delegates to it, and is covered by "will not move stock at another
         //   organisation's location" in tests/inventory/movements.test.ts.
         'record_movement_impl',
+        // resolve_reason_code — derives the organisation from auth.uid(). It
+        //   briefly took p_org_id and was a cross-tenant existence oracle over
+        //   another organisation's reason-code vocabulary; the gate below
+        //   caught it before it reached a passing suite. Covered by "does not
+        //   reveal another organisation's reason-code vocabulary" in
+        //   tests/inventory/spec-conformance.test.ts.
+        'resolve_reason_code',
         'reverse_movement',
         'select_batches_fefo',
         'set_unit_conversion',
