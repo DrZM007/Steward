@@ -22,7 +22,7 @@ current.
 | | |
 |---|---|
 | Stage | Inventory core Tasks 1–5 built, then **two full review rounds and their remediation** |
-| Migrations | **43** |
+| Migrations | **41** (live `schema_migrations` and the folder agree, one for one) |
 | Test files | **25** |
 | Tests | **301, all passing** (verified 2026-08-20, full run, 779s) |
 | Suite runtime | 11-13 minutes - every query is a round trip to Ireland |
@@ -430,6 +430,19 @@ receipt.
 - **The free tier pauses `steward-dev` after about a week idle.** Every test
   then fails with `tenant/user not found` from the pooler. It is not a
   credentials problem.
+- **A whole-suite run occasionally drops connections mid-flight, and it is not a
+  regression.** Observed 2026-09-02: a full run reported 5 failed across 3 files,
+  with two uncaught `Error: Connection terminated unexpectedly` from `pg` while
+  `movements` and `batches-serials` were mid-test. The project was
+  `ACTIVE_HEALTHY` throughout, so this is not the pause trap above. An immediate
+  rerun, untouched code, passed 301/301. The tell is the *shape*: dropped
+  connections surface as uncaught exceptions naming a file, not as assertion
+  failures naming a claim. **Rerun before investigating** — but rerun and read
+  it, never assume. A real regression also survives a rerun.
+- **Never pipe `npm test` through `tail`.** The pipeline's exit status becomes
+  `tail`'s, so a failing suite reports success, and the failing test names scroll
+  past the window and are lost. That cost a second 17-minute run this session.
+  Redirect the whole output to a file and read the tail of the *file*.
 - **Enum values cannot be used in the transaction that adds them** — unless the
   enum was also created there, which is why a careless probe appears to
   disprove it. Split the migration.

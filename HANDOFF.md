@@ -9,7 +9,7 @@ notices throughout this repository are integral to the work and must not be remo
 review rounds** (2026-08-20) and complete remediation of both. Round one, two axes, found a
 confirmed cross-tenant breach and nine spec gaps. Round two, four axes, reviewed the
 remediation itself and found seven more confirmed defects — **five of them introduced by the
-round-one fixes**. All closed. **43 migrations, 25 test files, 301 tests, all passing.**
+round-one fixes**. All closed. **41 migrations, 25 test files, 301 tests, all passing.**
 
 Remaining in the core plan: Task 6 (transfers), Task 7 (structural gates extended), Task 8
 (adversarial pass).
@@ -241,7 +241,11 @@ future non-bypassing role.
 - Repo linked to `steward-dev` (link state is gitignored — it is per-developer).
 - `.env` working, verified by live connection.
 - **Foundation Tasks 0–7, inventory core Tasks 1–5, and two complete review-remediation
-  rounds.** 43 migrations applied, 301 tests passing across 25 files.
+  rounds.** 41 migrations applied, 301 tests passing across 25 files. The migration count
+  was verified against the live database's own `schema_migrations`, not counted from the
+  folder: 41 applied, 41 files, names matching one for one, no drift in either direction.
+  Earlier revisions of this file said 43. That was a miscount, not a missing pair — do not
+  "correct" it back without asking the database first.
 - **Implementation review (2026-08-07)** —
   `docs/superpowers/specs/2026-08-07-implementation-review.md`. Five defects found in
   shipped code, one critical and live, all fixed and covered by tests. Read it before
