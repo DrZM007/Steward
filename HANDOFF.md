@@ -14,15 +14,20 @@ direct-read door on the three unbounded-growth tables. **45 migrations, 26 test 
 319 tests, all passing.**
 
 Remaining in the core plan: Task 6 (transfers), Task 7 (structural gates extended), Task 8
-(adversarial pass).
+(adversarial pass). Next up and **already planned, not started**: D3 and D4, in
+`docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`.
 
 **→ For the next session, read
-[`docs/superpowers/SESSION-HANDOFF-2026-08-20.md`](docs/superpowers/SESSION-HANDOFF-2026-08-20.md)
-first.** It carries every decision, every mistake and its cost, the full open-work list in
-priority order, and the environment traps. This file is the project-level companion.
+[`docs/superpowers/SESSION-HANDOFF-2026-09-08.md`](docs/superpowers/SESSION-HANDOFF-2026-09-08.md)
+first.** It carries the current state, the D2 work and what it left open, the open-work list
+in priority order, and the environment traps. Read
+[`SESSION-HANDOFF-2026-08-20.md`](docs/superpowers/SESSION-HANDOFF-2026-08-20.md) second — it
+is not obsolete: its record of every confirmed defect, the reasoning behind each decision,
+and the standing rules is still the best account of why the inventory core is shaped as it
+is. This file is the project-level companion.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-08-20 (supersedes the 2026-08-18 version). Header kept in
+**Handoff updated:** 2026-09-08 (supersedes the 2026-08-20 version). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
