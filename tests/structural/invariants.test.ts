@@ -22,6 +22,24 @@ afterAll(async () => {
  * A failure here names a specific object violating a design invariant. Fix
  * the object, never the test.
  */
+/**
+ * Tables deliberately unreadable by any client role, each mapped to the list
+ * function that replaces the direct read.
+ *
+ * Module-scoped so the two gates below cannot diverge. They are complements —
+ * one permits a table to be unreadable, the other keeps it that way — and if
+ * a fourth table were added to one list and not the other, the second gate
+ * would silently stop covering it. That is the shape of the schema blind spot
+ * that let a cross-tenant leak through on 2026-08-20.
+ */
+const FUNCTION_READ_ONLY: Record<string, string> = {
+  // Unbounded growth: every row is history that only accumulates, so a direct
+  // SELECT is an unbounded read of a tenant's whole past.
+  stock_movements: 'list_stock_movements',
+  stock_holdings: 'list_stock_holdings',
+  audit_log: 'list_audit_log',
+};
+
 describe('structural invariants', () => {
   it('grants execute to neither anon nor public on any routine', async () => {
     await withRollback(async (client) => {
@@ -169,7 +187,7 @@ describe('structural invariants', () => {
     });
   });
 
-  it('grants authenticated SELECT on every org-scoped table', async () => {
+  it('grants authenticated SELECT on every org-scoped table, or routes it through a list function', async () => {
     // The complement of the gate above, and the half that was missing when
     // units_of_measure, unit_conversions and items shipped with a correct
     // org-scoped SELECT policy but no SELECT grant. A policy decides WHICH
@@ -179,6 +197,16 @@ describe('structural invariants', () => {
     //
     // Scoped to tables carrying org_id, which is every table holding tenant
     // data by the project's own rule.
+    //
+    // AMENDED 20260907120000 (D2). Three tables are now deliberately
+    // unreadable by any client role, so the original "every org-scoped table
+    // grants SELECT" form would fail on the change that made them safe. The
+    // gate keeps its value by distinguishing unreadable BY ACCIDENT — the
+    // failure it was written for — from unreadable BY DECISION: a table may
+    // opt out only by naming the function that replaces the direct read, and
+    // that function must exist and be executable by authenticated. An entry
+    // naming a function that does not exist fails, so the allowlist cannot
+    // become a place to park a table and forget it.
     await withRollback(async (client) => {
       const { rows } = await client.query(`
         select c.relname as table_missing_select
@@ -196,7 +224,84 @@ describe('structural invariants', () => {
           and not has_table_privilege('authenticated', c.oid, 'select')
         order by 1
       `);
-      expect(rows.map((r) => r.table_missing_select)).toEqual([]);
+      const unreadable = rows.map((r) => r.table_missing_select as string);
+      expect(unreadable.filter((t) => !(t in FUNCTION_READ_ONLY))).toEqual([]);
+
+      // The replacement must actually be reachable. Without this the
+      // allowlist would be a way to make a table unreadable full stop, which
+      // is a worse outcome than the accident the gate was written to catch.
+      for (const [table, fn] of Object.entries(FUNCTION_READ_ONLY)) {
+        const { rows: found } = await client.query(
+          `select p.proname
+             from pg_proc p
+             join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public'
+              and p.proname = $1
+              and has_function_privilege('authenticated', p.oid, 'execute')`,
+          [fn],
+        );
+        expect(
+          found.length,
+          `${table} is function-read-only but ${fn} is missing or not executable by authenticated`,
+        ).toBeGreaterThan(0);
+      }
+    });
+  });
+
+  it('lets no client role read a function-read-only table directly', async () => {
+    // The complement of the allowlist above. That gate permits a table to be
+    // unreadable; this one makes sure it STAYS unreadable, so a later
+    // migration cannot quietly re-grant what D2 revoked and leave the
+    // pagination in place as decoration.
+    await withRollback(async (client) => {
+      const { rows } = await client.query(
+        `select table_name || ' / ' || grantee as regrant_found
+         from information_schema.role_table_grants
+         where table_schema = 'public'
+           and grantee in ('authenticated', 'anon', 'public')
+           and table_name = any($1)
+         order by 1`,
+        [Object.keys(FUNCTION_READ_ONLY)],
+      );
+      expect(rows.map((r) => r.regrant_found)).toEqual([]);
+    });
+  });
+
+  it('bounds every client-callable list function by a page ceiling', async () => {
+    // A list function without a ceiling is the unbounded read wearing a
+    // function signature. Carries its own controls: the negative control is a
+    // deliberately unbounded function, which must be flagged, and the
+    // positive is the real set, which must be spared. A gate that cannot fail
+    // has been shipped in this repo before, passing over ground it never
+    // examined.
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select p.proname
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public'
+          and p.proname like 'list\\_%'
+          and not pg_get_function_arguments(p.oid) like '%p_limit%'
+        order by 1
+      `);
+      expect(rows.map((r) => r.proname)).toEqual([]);
+
+      // Negative control: the gate must flag a list function with no p_limit.
+      await client.query(`
+        create function public.list_unbounded_probe()
+        returns setof public.stock_movements
+        language sql stable security definer set search_path = ''
+        as 'select * from public.stock_movements'
+      `);
+      const { rows: caught } = await client.query(`
+        select p.proname
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public'
+          and p.proname like 'list\\_%'
+          and not pg_get_function_arguments(p.oid) like '%p_limit%'
+      `);
+      expect(caught.map((r) => r.proname)).toEqual(['list_unbounded_probe']);
     });
   });
 
@@ -457,6 +562,37 @@ describe('structural invariants', () => {
         //                          scoping is proven by "refuses without
         //                          issue_stock" and the selection test above.
         'issue_stock_fefo',
+        // D2 pagination (20260907100000, 20260907110000). Cross-scope coverage
+        // lives in tests/inventory/pagination.test.ts, and each entry names the
+        // test exercising THE CROSS-ORG CASE, not a nearby one:
+        //   list_audit_log       — "shows list_audit_log only the caller
+        //                        organisation rows". It takes no entity
+        //                        identifier, so its cross-scope risk is a
+        //                        missing predicate rather than a foreign
+        //                        argument: running as postgres under BYPASSRLS,
+        //                        nothing outside its own body limits what it
+        //                        returns. The test seeds a second organisation
+        //                        and asserts none of its rows come back.
+        //   list_stock_holdings  — "refuses a foreign location to
+        //                        list_stock_holdings, indistinguishably from an
+        //                        absent one".
+        //   list_stock_movements — "answers identically for a foreign item and
+        //                        an item that does not exist". The oracle case
+        //                        rather than merely the refusal case: a foreign
+        //                        identifier and an absent one must produce the
+        //                        same message, or the function enumerates
+        //                        another tenant's catalogue.
+        //   list_stock_movements_by_seq — "does not leak another organisation
+        //                        via a seq cursor harvested from it". seq is
+        //                        GLOBALLY unique rather than per organisation,
+        //                        so a cursor from a victim's movement is
+        //                        meaningful input here in a way a per-org
+        //                        counter would not be; the test hands the
+        //                        attacker exactly that value.
+        'list_audit_log',
+        'list_stock_holdings',
+        'list_stock_movements',
+        'list_stock_movements_by_seq',
         'next_serial_state',
         // reactivate_serial — "will not reactivate another organisation's
         //                      serial", in tests/inventory/serial-lifecycle.test.ts
@@ -491,6 +627,12 @@ describe('structural invariants', () => {
         'site_timezone',
         'update_item',
         'validate_item_attributes',
+        // Pure function of its integer argument: no lookup, no caller state, no
+        // entity identifier, so there is no foreign identifier to hand it. Its
+        // behaviour is covered by "refuses a limit above the ceiling rather
+        // than clamping it" AND "accepts a limit at the ceiling" — both halves,
+        // because a guard that only ever blocks is an outage.
+        'validate_page_limit',
         'validate_serial_placement',
         'write_audit',
       ];
