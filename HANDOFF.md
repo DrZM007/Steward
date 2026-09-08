@@ -9,7 +9,9 @@ notices throughout this repository are integral to the work and must not be remo
 review rounds** (2026-08-20) and complete remediation of both. Round one, two axes, found a
 confirmed cross-tenant breach and nine spec gaps. Round two, four axes, reviewed the
 remediation itself and found seven more confirmed defects — **five of them introduced by the
-round-one fixes**. All closed. **41 migrations, 25 test files, 301 tests, all passing.**
+round-one fixes**. All closed. Then **D2, keyset pagination**, which also closed the
+direct-read door on the three unbounded-growth tables. **45 migrations, 26 test files,
+319 tests, all passing.**
 
 Remaining in the core plan: Task 6 (transfers), Task 7 (structural gates extended), Task 8
 (adversarial pass).
@@ -23,12 +25,13 @@ priority order, and the environment traps. This file is the project-level compan
 **Handoff updated:** 2026-08-20 (supersedes the 2026-08-18 version). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
-> **⚠ NOTHING IS PUSHED.** All 20 commits sit on local `master`; the remote
-> (`github.com/DrZM007/Steward.git`) is untouched. A POPIA and secrets scan was run on
-> 2026-08-20 and came back **clean** — no participant or specimen identifiers, no staff or
-> organisation names, no share paths, no secrets in files or in git history, `.env` correctly
-> ignored. Nothing needs scrubbing. **The decision to push is deliberately left to the
-> author**, who asked to answer it in the next session. Do not push unprompted.
+> **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
+> `github.com/DrZM007/Steward.git` is **private**, confirmed before pushing, and the secrets
+> scan was re-run across the whole unpushed range with a positive control proving it could
+> detect a planted connection string. The 2026-08-20 POPIA and secrets scan came back
+> **clean** — no participant or specimen identifiers, no staff or organisation names, no
+> share paths, no secrets in files or in git history, `.env` correctly ignored. Nothing
+> needed scrubbing. **Pushing still is not automatic**: ask before pushing, as before.
 
 ---
 
@@ -241,9 +244,10 @@ future non-bypassing role.
 - Repo linked to `steward-dev` (link state is gitignored — it is per-developer).
 - `.env` working, verified by live connection.
 - **Foundation Tasks 0–7, inventory core Tasks 1–5, and two complete review-remediation
-  rounds.** 41 migrations applied, 301 tests passing across 25 files. The migration count
+  rounds, then D2 pagination.** 45 migrations applied, 319 tests passing across 26 files.
+  The migration count
   was verified against the live database's own `schema_migrations`, not counted from the
-  folder: 41 applied, 41 files, names matching one for one, no drift in either direction.
+  folder: 45 applied, 45 files, names matching one for one, no drift in either direction.
   Earlier revisions of this file said 43. That was a miscount, not a missing pair — do not
   "correct" it back without asking the database first.
 - **Implementation review (2026-08-07)** —
@@ -280,7 +284,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **301 tests across 25 files, roughly 11-13 minutes**:
+**Test suite:** `npm test` → `vitest run`. **319 tests across 26 files, roughly 16 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 

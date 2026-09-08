@@ -22,14 +22,14 @@ current.
 | | |
 |---|---|
 | Stage | Inventory core Tasks 1–5 built, then **two full review rounds and their remediation** |
-| Migrations | **41** (live `schema_migrations` and the folder agree, one for one) |
-| Test files | **25** |
-| Tests | **301, all passing** (verified 2026-08-20, full run, 779s) |
-| Suite runtime | 11-13 minutes - every query is a round trip to Ireland |
+| Migrations | **45** (live `schema_migrations` and the folder agree, one for one) |
+| Test files | **26** |
+| Tests | **319, all passing** (301 + 18 from D2; verified 2026-09-08) |
+| Suite runtime | ~16 minutes - every query is a round trip to Ireland |
 | Database | `steward-dev`, `snrupoesvnotsvemlccm`, ACTIVE_HEALTHY |
-| Working tree | clean, all work committed |
-| Commits this session | 19, on `master` |
-| Pushed | **NO - everything is local.** Remote is `github.com/DrZM007/Steward.git`. The push decision is deliberately left to the next session. |
+| Working tree | clean as of 2026-09-08, all work committed |
+| Commits | 20 through 2026-09-02, plus the D2 commits of 2026-09-08 |
+| Pushed | **Yes, 2026-09-02**, on the author's instruction, to the **private** remote `github.com/DrZM007/Steward.git`. Do not push again unprompted. |
 
 ### POPIA and secrets scan - done 2026-08-20, clean
 
@@ -348,17 +348,78 @@ untouched; the only failure was the structural gate demanding the five new
 functions be registered, which is the gate working. If you change these helpers
 and an existing test changes result, that is a regression.
 
-### 1. D2 — pagination (largest remaining scale gap)
+### 1. D2 — pagination — DONE 2026-09-08
 
-**Zero keyset pagination anywhere**, against a spec requiring it "on every
-list". `authenticated` holds `SELECT` on `stock_movements`, `stock_holdings`,
-`audit_log`, `batches`, `serials`, `locations`, all unbounded. Grepping the
-whole migration set for `p_limit`, `p_after` or keyset predicates returns zero
-hits.
+Plan: `docs/superpowers/plans/2026-09-02-d2-pagination.md`. Four migrations,
+`20260907100000` through `20260907130000`, and 18 tests in
+`tests/inventory/pagination.test.ts`.
 
-**Approach:** keyset list functions ordered `(org_id, item_id, occurred_at desc,
-id)`. `stock_movements_item_time_idx` already supports that shape once `id` is
-appended as a tiebreaker.
+**Four list functions**, all deriving the organisation from `current_org_id()`:
+`list_stock_movements`, `list_stock_movements_by_seq`, `list_stock_holdings`,
+`list_audit_log`. Page size defaults to 50 and is REFUSED above 200 rather than
+clamped, because clamping hides a client bug — the caller believes it received
+everything and stops paging.
+
+**Two orderings, and neither substitutes for the other.** `(occurred_at desc,
+id desc)` is business time, for anything a person reads; `seq` is insertion
+order, for replay, export and reconciliation. A backdated movement takes a high
+seq and an old occurred_at, so they genuinely differ. The round-two finding
+proposed only the first.
+
+**The direct-read door was closed, not just supplemented.** `authenticated`'s
+SELECT on `stock_movements`, `stock_holdings` and `audit_log` is revoked, so
+pagination is the only way in rather than the polite way in — the same
+reasoning that refused the unbounded `reconcile_holdings` form. Reference
+tables keep their direct grants: they are bounded by catalogue size, and free
+filtering there is wanted.
+
+**Three defects found in this work before it reached a passing suite**, all by
+probe or gate rather than by re-reading code:
+
+1. **The cursor could not survive a client round trip.** It was the two sort
+   keys, handed back as received. `timestamptz` is microsecond; a JavaScript
+   `Date` is millisecond; the truncated cursor excluded every remaining row
+   sharing a timestamp. Not an error — a page that ends early, which the client
+   reads as the end of the list. Fixed in `20260907110000`: **the cursor is now
+   the id alone** and the timestamp is looked up server-side, which is lossless
+   in every client. Safe only because both tables are append-only.
+2. **All five functions shipped with EXECUTE granted to PUBLIC** — the Postgres
+   default, trap (a) in HANDOFF section 6. Caught by the existing gate. This
+   came close to hollowing out the whole change: an anonymous caller could not
+   read `stock_movements`, but could call `list_stock_movements`, which reads it
+   as postgres. The bound would have held and the boundary would not.
+3. **Two tests passed against a database with no functions in it.** A ceiling
+   test matched `/limit/` against "...(p_limit => unknown) does not exist", and
+   an oracle test compared two identical missing-function errors. Both now
+   assert the rejection is not SQLSTATE 42883.
+
+**Gates.** `invariants.test.ts:172` was the complement of this change and had to
+be amended in the same commit: it now distinguishes unreadable-by-accident from
+unreadable-by-decision, and a table may opt out only by naming a list function
+that exists and is executable. Two gates added: no client role may hold SELECT
+on a function-read-only table, and every `list_*` function must take `p_limit`
+— the latter carrying a negative control that creates a deliberately unbounded
+function and confirms the gate flags it.
+
+**Blast radius on existing tests: 23**, all reading the revoked tables from
+inside `asUser`. Resolved with a new `asOwner` helper drawing the distinction
+that matters — `asOwner` asks "is the row there", a fact about DATA; `asUser`
+asks "may this caller see it", a fact about ACCESS. `audit.test.ts`'s
+visibility block is the second kind and now goes through `list_audit_log`;
+using `asOwner` there would have made it assert the log is readable by a role
+no longer permitted to read it.
+
+**LEFT OPEN, and it is a real gap.** Index selection is unmeasured. The keyset
+predicate does become an `Index Cond` with no `Sort`, so the mechanism works.
+But which index the planner chooses for the item-filtered query is unknown,
+because every probe ran against an EMPTY table, where cost estimates are
+degenerate and plan choice proves nothing. `stock_movements_item_time_idx` may
+now be dead weight on the hottest write table in the system, which is precisely
+what D5 was about. This needs a populated measurement, the way D6 was measured
+over 300k rows. Do not assume either answer from the probes in this session.
+
+**Also left:** `stock_ledger_snapshots` grows unbounded and still carries a
+direct grant. Named in `20260907120000` so it is not rediscovered.
 
 ### 2. D3 — round trips in `record_movement`
 
