@@ -491,15 +491,34 @@ receipt.
 - **The free tier pauses `steward-dev` after about a week idle.** Every test
   then fails with `tenant/user not found` from the pooler. It is not a
   credentials problem.
-- **A whole-suite run occasionally drops connections mid-flight, and it is not a
-  regression.** Observed 2026-09-02: a full run reported 5 failed across 3 files,
-  with two uncaught `Error: Connection terminated unexpectedly` from `pg` while
-  `movements` and `batches-serials` were mid-test. The project was
-  `ACTIVE_HEALTHY` throughout, so this is not the pause trap above. An immediate
-  rerun, untouched code, passed 301/301. The tell is the *shape*: dropped
-  connections surface as uncaught exceptions naming a file, not as assertion
-  failures naming a claim. **Rerun before investigating** — but rerun and read
-  it, never assume. A real regression also survives a rerun.
+- **A whole-suite run drops connections mid-flight, repeatedly, and it is not a
+  regression.** Seen on 2026-09-02 and in three of four full runs on 2026-09-08.
+  The project was `ACTIVE_HEALTHY` throughout every one, so this is not the pause
+  trap above, and an immediate rerun of the affected file has passed every time.
+
+  **It hits a different file each run** — `movements`, `batches-serials`,
+  `locations`, `audit`, `reconciliation-scale` — which is itself the strongest
+  evidence that it is the connection and not the code. A real regression picks
+  the same test every time.
+
+  **It wears three different faces, and only one of them looks like a network
+  problem:**
+  - `Error: Connection terminated unexpectedly` (uncaught, names a file)
+  - `Client has encountered a connection error and is not queryable`
+  - **`Test timed out in 30000ms`** — the dangerous one, because it looks like a
+    hang in the test itself
+
+  That third face cost forty minutes on 2026-09-08. `rejects TRUNCATE, which a
+  row-level trigger would not catch` timed out twice in a row, and TRUNCATE takes
+  an ACCESS EXCLUSIVE lock, so a lock-contention theory fit it perfectly. It was
+  wrong. `pg_stat_activity` showed no open transaction and no lock holder, the
+  test passed alone and passed with its whole file, and it passed in the next
+  full run untouched. **A plausible mechanism is not evidence that the mechanism
+  is operating.**
+
+  So: rerun the affected file before investigating, and read the rerun rather
+  than assuming it. A real regression survives a rerun. If it does not survive,
+  the finding is about the connection, and the time is better spent elsewhere.
 - **Never pipe `npm test` through `tail`.** The pipeline's exit status becomes
   `tail`'s, so a failing suite reports success, and the failing test names scroll
   past the window and are lost. That cost a second 17-minute run this session.
