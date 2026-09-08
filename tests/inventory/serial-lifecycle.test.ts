@@ -9,7 +9,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { pool, withRollback, asUser, expectRejection } from '../helpers/db';
+import { pool, withRollback, asUser, asOwner, expectRejection } from '../helpers/db';
 
 afterAll(async () => {
   await pool.end();
@@ -165,11 +165,14 @@ describe('serial state is driven by movements', () => {
           `select public.record_movement($1,$2,null,1,'issue','used',null,$3,$4) as id`,
           [itemId, siteId, serialId, randomUUID()],
         );
-        const { rows } = await client.query(
-          `select serial_state_before, serial_state_after
-           from public.stock_movements where id = $1`,
-          [issue.rows[0].id],
-        );
+        const rows = await asOwner(client, async () => {
+          const { rows: r } = await client.query(
+            `select serial_state_before, serial_state_after
+             from public.stock_movements where id = $1`,
+            [issue.rows[0].id],
+          );
+          return r;
+        });
         expect(rows[0].serial_state_before).toBe('held');
         expect(rows[0].serial_state_after).toBe('issued');
       });
@@ -194,11 +197,14 @@ describe('serial state is driven by movements', () => {
           `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3) as id`,
           [item.rows[0].id, site.rows[0].id, randomUUID()],
         );
-        const { rows } = await client.query(
-          `select serial_state_before, serial_state_after
-           from public.stock_movements where id = $1`,
-          [m.rows[0].id],
-        );
+        const rows = await asOwner(client, async () => {
+          const { rows: r } = await client.query(
+            `select serial_state_before, serial_state_after
+             from public.stock_movements where id = $1`,
+            [m.rows[0].id],
+          );
+          return r;
+        });
         expect(rows[0].serial_state_before).toBeNull();
         expect(rows[0].serial_state_after).toBeNull();
       });
@@ -279,11 +285,14 @@ describe('disposal is terminal, with one audited way back', () => {
         );
         expect(await stateOf(client, serialId)).toBe('returned');
 
-        const { rows } = await client.query(
-          `select count(*)::int as n from public.audit_log
-           where action = 'reactivate_serial' and entity_id = $1`,
-          [serialId],
-        );
+        const rows = await asOwner(client, async () => {
+          const { rows: r } = await client.query(
+            `select count(*)::int as n from public.audit_log
+             where action = 'reactivate_serial' and entity_id = $1`,
+            [serialId],
+          );
+          return r;
+        });
         expect(rows[0].n).toBe(1);
       });
     });

@@ -9,7 +9,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { pool, withRollback, asUser, expectRejection } from '../helpers/db';
+import { pool, withRollback, asUser, asOwner, expectRejection } from '../helpers/db';
 
 afterAll(async () => {
   await pool.end();
@@ -142,10 +142,13 @@ describe('backdating', () => {
           [item, site, randomUUID()],
         );
         expect(rows[0].id).toBeTruthy();
-        const { rows: flag } = await client.query(
-          `select is_backdated from public.stock_movements where id = $1`,
-          [rows[0].id],
-        );
+        const flag = await asOwner(client, async () => {
+          const { rows: f } = await client.query(
+            `select is_backdated from public.stock_movements where id = $1`,
+            [rows[0].id],
+          );
+          return f;
+        });
         expect(flag[0].is_backdated).toBe(false);
       });
     });
@@ -185,10 +188,13 @@ describe('backdating', () => {
                                          null, now() - interval '30 days') as id`,
           [item, site, randomUUID()],
         );
-        const { rows: flag } = await client.query(
-          `select is_backdated from public.stock_movements where id = $1`,
-          [rows[0].id],
-        );
+        const flag = await asOwner(client, async () => {
+          const { rows: f } = await client.query(
+            `select is_backdated from public.stock_movements where id = $1`,
+            [rows[0].id],
+          );
+          return f;
+        });
         expect(flag[0].is_backdated).toBe(true);
       });
     });

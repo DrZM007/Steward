@@ -9,7 +9,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { pool, withRollback, asUser, expectRejection } from '../helpers/db';
+import { pool, withRollback, asUser, asOwner, expectRejection } from '../helpers/db';
 
 afterAll(async () => {
   await pool.end();
@@ -135,10 +135,13 @@ describe('batches', () => {
         const itemId = await seedItem(client, 'R-04', 'batch');
         await client.query(`select public.create_batch($1,'LOT-A','2027-01-31',null)`, [itemId]);
         await client.query(`select public.create_batch($1,'LOT-A','2028-06-30',null)`, [itemId]);
-        const { rows } = await client.query(
-          `select count(*)::int as n from public.audit_log
-           where action = 'create_batch_conflicting_lot'`,
-        );
+        const rows = await asOwner(client, async () => {
+          const { rows: r } = await client.query(
+            `select count(*)::int as n from public.audit_log
+             where action = 'create_batch_conflicting_lot'`,
+          );
+          return r;
+        });
         expect(rows[0].n).toBe(1);
       });
     });

@@ -9,7 +9,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { pool, withRollback, asUser, expectRejection } from '../helpers/db';
+import { pool, withRollback, asUser, asOwner, expectRejection } from '../helpers/db';
 
 afterAll(async () => {
   await pool.end();
@@ -209,10 +209,13 @@ describe('the ledger carries a monotonic sequence', () => {
           `select public.record_movement($1,null,$2,5,'receipt','purchase',null,null,$3) as id`,
           [ctx.itemId, ctx.siteId, randomUUID()],
         );
-        const { rows } = await client.query(
-          `select id, seq from public.stock_movements where id in ($1,$2) order by seq`,
-          [first.rows[0].id, second.rows[0].id],
-        );
+        const rows = await asOwner(client, async () => {
+          const { rows: r } = await client.query(
+            `select id, seq from public.stock_movements where id in ($1,$2) order by seq`,
+            [first.rows[0].id, second.rows[0].id],
+          );
+          return r;
+        });
         expect(rows).toHaveLength(2);
         expect(rows[0].id).toBe(first.rows[0].id);
         expect(Number(rows[1].seq)).toBeGreaterThan(Number(rows[0].seq));

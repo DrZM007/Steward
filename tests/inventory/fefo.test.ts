@@ -9,7 +9,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { pool, withRollback, asUser, expectRejection } from '../helpers/db';
+import { pool, withRollback, asUser, asOwner, expectRejection } from '../helpers/db';
 
 afterAll(async () => {
   await pool.end();
@@ -199,11 +199,14 @@ describe('issuing by FEFO', () => {
         );
         expect(rows).toHaveLength(2);
 
-        const { rows: held } = await client.query(
-          `select batch_id, quantity::int as q from public.stock_holdings
-           where location_id = $1 order by quantity`,
-          [siteId],
-        );
+        const held = await asOwner(client, async () => {
+          const { rows: h } = await client.query(
+            `select batch_id, quantity::int as q from public.stock_holdings
+             where location_id = $1 order by quantity`,
+            [siteId],
+          );
+          return h;
+        });
         // Sooner batch fully consumed; later batch down to 7.
         expect(held).toHaveLength(1);
         expect(held[0].batch_id).toBe(later);
@@ -240,11 +243,14 @@ describe('issuing by FEFO', () => {
         );
 
         // 15 received, 8 issued once. A double-issue would leave 7 or fewer.
-        const { rows } = await client.query(
-          `select coalesce(sum(quantity),0)::int as q from public.stock_holdings
-           where location_id = $1`,
-          [siteId],
-        );
+        const rows = await asOwner(client, async () => {
+          const { rows: r } = await client.query(
+            `select coalesce(sum(quantity),0)::int as q from public.stock_holdings
+             where location_id = $1`,
+            [siteId],
+          );
+          return r;
+        });
         expect(rows[0].q).toBe(7);
       });
     });

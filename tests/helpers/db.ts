@@ -62,6 +62,44 @@ export async function asUser<T>(
   }
 }
 
+/**
+ * Executes `fn` as the database owner, then restores the caller's role.
+ *
+ * Needed since 20260907120000 revoked `authenticated`'s direct SELECT on
+ * stock_movements, stock_holdings and audit_log: those are now readable only
+ * through the keyset list functions. Many tests read them inside an `asUser`
+ * block merely to VERIFY AN EFFECT — "did the holding go up" — rather than to
+ * make a claim about what a client may see. Rewriting those to page through a
+ * list function would test the list function twice and the effect not at all,
+ * so they read as the owner instead.
+ *
+ * The distinction matters and is worth keeping straight when editing tests:
+ *
+ *   asOwner  — "is the row there?"        a fact about data
+ *   asUser   — "may this caller see it?"  a fact about access
+ *
+ * A test making the SECOND kind of claim must not use this helper; it would
+ * assert the ledger is readable by a role that is no longer allowed to read
+ * it, and pass for that reason. tests/foundation/audit.test.ts's visibility
+ * block goes through public.list_audit_log for exactly that reason.
+ */
+export async function asOwner<T>(
+  client: PoolClient,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const { rows } = await client.query(`select current_user as who`);
+  const previous = rows[0].who as string;
+  if (previous !== 'authenticated' && previous !== 'anon' && previous !== 'postgres') {
+    throw new Error(`asOwner cannot restore an unexpected role: ${previous}`);
+  }
+  await client.query('set local role postgres');
+  try {
+    return await fn();
+  } finally {
+    await client.query(`set local role ${previous}`);
+  }
+}
+
 /** Executes `fn` as an unauthenticated caller holding the public anon key. */
 export async function asAnon<T>(
   client: PoolClient,

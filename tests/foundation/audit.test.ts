@@ -9,7 +9,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { pool, withRollback, asUser, asAnon, expectRejection } from '../helpers/db';
+import { pool, withRollback, asUser, asAnon, asOwner, expectRejection } from '../helpers/db';
 
 afterAll(async () => {
   await pool.end();
@@ -230,11 +230,21 @@ describe('audit log — visibility', () => {
         ]);
       });
       await asUser(client, a.userId, async () => {
+        // Reads through the list function: 20260907120000 revoked the direct
+        // SELECT, so this is now the only client path to the log, and it is
+        // the path whose scoping must be proven.
         const { rows } = await client.query(
-          `select id from public.audit_log where org_id = $1`,
-          [b.orgId],
+          `select id from public.list_audit_log(p_limit => 200)`,
         );
-        expect(rows).toHaveLength(0);
+        const foreign = await asOwner(client, async () => {
+          const { rows: r } = await client.query(
+            `select id from public.audit_log where org_id = $1`,
+            [b.orgId],
+          );
+          return r.map((x) => x.id as string);
+        });
+        expect(foreign.length).toBeGreaterThan(0);
+        expect(rows.some((r) => foreign.includes(r.id as string))).toBe(false);
       });
     });
   });
@@ -246,9 +256,15 @@ describe('audit log — visibility', () => {
         await client.query(`select steward_private.write_audit('create','locations',$1)`, [
           randomUUID(),
         ]);
-        // The member generated the entry but may not read the log.
-        const { rows } = await client.query(`select id from public.audit_log`);
-        expect(rows).toHaveLength(0);
+        // The member generated the entry but may not read the log. The
+        // refusal now comes from list_audit_log's own export_audit_log check:
+        // its RLS policy cannot fire on a security definer path, because
+        // BYPASSRLS beats FORCE ROW LEVEL SECURITY.
+        const error = await expectRejection(
+          client,
+          `select id from public.list_audit_log()`,
+        );
+        expect(error.message).toMatch(/export_audit_log/i);
       });
     });
   });
@@ -260,7 +276,9 @@ describe('audit log — visibility', () => {
         await client.query(`select steward_private.write_audit('create','locations',$1)`, [
           randomUUID(),
         ]);
-        const { rows } = await client.query(`select id from public.audit_log`);
+        const { rows } = await client.query(
+          `select id from public.list_audit_log(p_limit => 200)`,
+        );
         expect(rows).toHaveLength(1);
       });
     });
@@ -269,8 +287,14 @@ describe('audit log — visibility', () => {
   it('refuses the log to an unauthenticated caller', async () => {
     await withRollback(async (client) => {
       await asAnon(client, async () => {
-        const error = await expectRejection(client, `select id from public.audit_log`);
-        expect(error.message).toMatch(/permission denied/i);
+        // Both doors: the table is not readable, and neither is the function
+        // that replaced it. The second half matters because every new function
+        // is granted to PUBLIC by default, which is how all five D2 functions
+        // first shipped.
+        const table = await expectRejection(client, `select id from public.audit_log`);
+        expect(table.message).toMatch(/permission denied/i);
+        const fn = await expectRejection(client, `select id from public.list_audit_log()`);
+        expect(fn.message).toMatch(/permission denied/i);
       });
     });
   });

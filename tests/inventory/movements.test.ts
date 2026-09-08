@@ -9,7 +9,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { pool, withRollback, asUser, expectRejection } from '../helpers/db';
+import { pool, withRollback, asUser, asOwner, expectRejection } from '../helpers/db';
 
 afterAll(async () => {
   await pool.end();
@@ -68,13 +68,27 @@ async function seedStockContext(
   return { itemId: item.rows[0].id as string, siteId: site.rows[0].id as string };
 }
 
+async function countMovements(client: PoolClient, itemId: string) {
+  return asOwner(client, async () => {
+    const { rows } = await client.query(
+      `select count(*)::int as n from public.stock_movements where item_id = $1`,
+      [itemId],
+    );
+    return rows[0].n as number;
+  });
+}
+
 async function heldAt(client: PoolClient, locationId: string, itemId: string) {
-  const { rows } = await client.query(
-    `select coalesce(sum(quantity),0)::int as q from public.stock_holdings
-     where location_id = $1 and item_id = $2`,
-    [locationId, itemId],
-  );
-  return rows[0].q as number;
+  // Reads as the owner: this asks "is the row there", a fact about data, and
+  // authenticated lost its direct SELECT on stock_holdings in 20260907120000.
+  return asOwner(client, async () => {
+    const { rows } = await client.query(
+      `select coalesce(sum(quantity),0)::int as q from public.stock_holdings
+       where location_id = $1 and item_id = $2`,
+      [locationId, itemId],
+    );
+    return rows[0].q as number;
+  });
 }
 
 describe('recording movements', () => {
@@ -138,11 +152,7 @@ describe('recording movements', () => {
           `select public.record_movement($1,null,$2,7,'receipt','purchase',null,null,$3)`,
           [itemId, siteId, randomUUID()],
         );
-        const { rows } = await client.query(
-          `select count(*)::int as n from public.stock_movements where item_id = $1`,
-          [itemId],
-        );
-        expect(rows[0].n).toBe(1);
+        expect(await countMovements(client, itemId)).toBe(1);
         expect(await heldAt(client, siteId, itemId)).toBe(7);
       });
     });
@@ -351,11 +361,7 @@ describe('idempotency', () => {
         expect(second.rows[0].id).toBe(first.rows[0].id);
         expect(await heldAt(client, siteId, itemId)).toBe(10);
 
-        const { rows } = await client.query(
-          `select count(*)::int as n from public.stock_movements where item_id = $1`,
-          [itemId],
-        );
-        expect(rows[0].n).toBe(1);
+        expect(await countMovements(client, itemId)).toBe(1);
       });
     });
   });
@@ -417,17 +423,16 @@ describe('reversal', () => {
         ]);
         // Both the original and its reversal survive: the trail shows what
         // happened and what corrected it.
-        const { rows } = await client.query(
-          `select count(*)::int as n from public.stock_movements where item_id = $1`,
-          [itemId],
-        );
-        expect(rows[0].n).toBe(2);
+        expect(await countMovements(client, itemId)).toBe(2);
 
-        const { rows: rev } = await client.query(
-          `select reverses_id from public.stock_movements
-           where item_id = $1 and reverses_id is not null`,
-          [itemId],
-        );
+        const rev = await asOwner(client, async () => {
+          const { rows } = await client.query(
+            `select reverses_id from public.stock_movements
+             where item_id = $1 and reverses_id is not null`,
+            [itemId],
+          );
+          return rows;
+        });
         expect(rev[0].reverses_id).toBe(receipt.rows[0].id);
       });
     });

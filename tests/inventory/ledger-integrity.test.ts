@@ -9,7 +9,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { pool, withRollback, asUser, expectRejection } from '../helpers/db';
+import { pool, withRollback, asUser, asOwner, expectRejection } from '../helpers/db';
 
 afterAll(async () => {
   await pool.end();
@@ -94,10 +94,13 @@ describe('a serial exists in exactly one location', () => {
         );
         expect(error.message).toMatch(/already held|another location/i);
 
-        const { rows } = await client.query(
-          `select count(*)::int as n from public.stock_holdings where serial_id = $1`,
-          [ctx.serialId],
-        );
+        const rows = await asOwner(client, async () => {
+          const { rows: r } = await client.query(
+            `select count(*)::int as n from public.stock_holdings where serial_id = $1`,
+            [ctx.serialId],
+          );
+          return r;
+        });
         expect(rows[0].n).toBe(1);
       });
     });
@@ -133,11 +136,14 @@ describe('a serial exists in exactly one location', () => {
           `select public.record_movement($1,$2,$3,1,'transfer_out','transfer',null,$4,$5)`,
           [ctx.itemId, ctx.siteA, ctx.siteB, ctx.serialId, randomUUID()],
         );
-        const { rows } = await client.query(
-          `select location_id, count(*) over ()::int as n
-           from public.stock_holdings where serial_id = $1`,
-          [ctx.serialId],
-        );
+        const rows = await asOwner(client, async () => {
+          const { rows: r } = await client.query(
+            `select location_id, count(*) over ()::int as n
+             from public.stock_holdings where serial_id = $1`,
+            [ctx.serialId],
+          );
+          return r;
+        });
         expect(rows).toHaveLength(1);
         expect(rows[0].location_id).toBe(ctx.siteB);
       });
@@ -255,18 +261,18 @@ describe('operation_id cannot be set by a client', () => {
         expect(rejected.message).toMatch(/does not exist|function/i);
 
         // And a FEFO issue using that uuid behaves normally: stock moves.
-        const before = await client.query(
+        const before = await asOwner(client, () => client.query(
           `select sum(quantity)::int as q from public.stock_holdings where location_id = $1`,
           [ctx.siteId],
-        );
+        ));
         await client.query(
           `select public.issue_stock_fefo($1,$2,50,'used',$3)`,
           [ctx.itemId, ctx.siteId, poison],
         );
-        const after = await client.query(
+        const after = await asOwner(client, () => client.query(
           `select sum(quantity)::int as q from public.stock_holdings where location_id = $1`,
           [ctx.siteId],
-        );
+        ));
         expect(before.rows[0].q - after.rows[0].q).toBe(50);
       });
     });
@@ -289,10 +295,13 @@ describe('operation_id cannot be set by a client', () => {
         expect(second.rows.map((r) => r.id).sort()).toEqual(
           first.rows.map((r) => r.id).sort(),
         );
-        const { rows } = await client.query(
-          `select sum(quantity)::int as q from public.stock_holdings where location_id = $1`,
-          [ctx.siteId],
-        );
+        const rows = await asOwner(client, async () => {
+          const { rows: r } = await client.query(
+            `select sum(quantity)::int as q from public.stock_holdings where location_id = $1`,
+            [ctx.siteId],
+          );
+          return r;
+        });
         expect(rows[0].q).toBe(70);
       });
     });
