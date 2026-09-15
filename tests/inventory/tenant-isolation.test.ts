@@ -190,6 +190,61 @@ describe('site_timezone and site_of are tenant-scoped', () => {
       });
     });
   });
+
+  // D4 — pinning the parity a subtree-to-equality rewrite must preserve.
+  // The random-UUID case above never reaches the join at all (the row does
+  // not exist), so it proves nothing about a REAL root location. These two
+  // cases are the ones D4's rewrite could silently change: a site asked
+  // about itself, and a genuine in_transit root, which the review's "site is
+  // subpath(path,0,1)" argument covers but had never been asked directly.
+
+  it('resolves a site location to itself', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ['manage_locations']);
+      await asUser(client, userId, async () => {
+        const site = await client.query(
+          `select public.create_location(null,'site','Mine','Africa/Johannesburg') as id`,
+        );
+        const tz = await client.query(
+          `select steward_private.site_timezone($1) as tz`,
+          [site.rows[0].id],
+        );
+        expect(tz.rows[0].tz).toBe('Africa/Johannesburg');
+
+        const resolved = await client.query(
+          `select steward_private.site_of($1) as s`,
+          [site.rows[0].id],
+        );
+        expect(resolved.rows[0].s).toBe(site.rows[0].id);
+      });
+    });
+  });
+
+  it('falls back to UTC and null site for a real in_transit root, not just an absent location', async () => {
+    await withRollback(async (client) => {
+      const { orgId, userId } = await seedWith(client, ['manage_locations']);
+      const transit = await client.query(
+        `insert into public.locations (org_id,parent_id,kind,name,path)
+         values ($1,null,'in_transit','In transit',
+                 replace(gen_random_uuid()::text,'-','_')::ltree)
+         returning id`,
+        [orgId],
+      );
+      await asUser(client, userId, async () => {
+        const tz = await client.query(
+          `select steward_private.site_timezone($1) as tz`,
+          [transit.rows[0].id],
+        );
+        expect(tz.rows[0].tz).toBe('UTC');
+
+        const resolved = await client.query(
+          `select steward_private.site_of($1) as s`,
+          [transit.rows[0].id],
+        );
+        expect(resolved.rows[0].s).toBeNull();
+      });
+    });
+  });
 });
 
 describe('reversal requires the original movement\'s permission', () => {
