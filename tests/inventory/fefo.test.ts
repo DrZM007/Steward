@@ -184,6 +184,134 @@ describe('FEFO batch selection', () => {
   });
 });
 
+/**
+ * Seeds `n` batches of `qtyEach` at one location, as the owner, in one
+ * statement each. 200+ record_movement calls would be ~30 s of round trips to
+ * Ireland, past the test timeout. select_batches_fefo reads only holdings and
+ * batches, so the ledger is not needed for the selection cases, and the
+ * transaction rolls back regardless. Expiry dates ascend with g, so FEFO order
+ * is the seeding order.
+ */
+async function seedManyBatches(
+  client: PoolClient,
+  orgId: string,
+  itemId: string,
+  siteId: string,
+  n: number,
+  qtyEach: number,
+) {
+  await asOwner(client, async () => {
+    await client.query(
+      `insert into public.batches (org_id,item_id,lot_number,expiry_date)
+       select $1, $2, 'BULK-' || g, date '2099-01-01' + g
+       from generate_series(1, $3) g`,
+      [orgId, itemId, n],
+    );
+    await client.query(
+      `insert into public.stock_holdings (org_id,location_id,item_id,batch_id,quantity)
+       select $1, $2, $3, b.id, $4 from public.batches b where b.item_id = $3`,
+      [orgId, siteId, itemId, qtyEach],
+    );
+  });
+}
+
+async function heldTotal(client: PoolClient, siteId: string) {
+  return asOwner(client, async () => {
+    const { rows } = await client.query(
+      `select coalesce(sum(quantity),0)::int as q from public.stock_holdings
+       where location_id = $1`,
+      [siteId],
+    );
+    return rows[0].q as number;
+  });
+}
+
+describe('FEFO allocation bound (D6)', () => {
+  // The allocation reads at most 200 batches, so that one bad distribution
+  // cannot make it the slowest thing in the system. The bound must REFUSE,
+  // never clamp: issue_stock_fefo issues whatever legs it is handed and never
+  // checks they add up, so a clamped allocation would issue less than asked
+  // and report success.
+
+  it('refuses an allocation that would need more than 200 batches', async () => {
+    await withRollback(async (client) => {
+      const { orgId, userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedBatchItem(client, 'FB-01');
+        await seedManyBatches(client, orgId, itemId, siteId, 250, 1);
+        const error = await expectRejection(
+          client,
+          `select * from public.select_batches_fefo($1,$2,201)`,
+          [itemId, siteId],
+        );
+        // Prove the function exists and refused, not that it is absent.
+        expect(error.code).not.toBe('42883');
+        expect(error.code).toBe('22023');
+        expect(error.message).toMatch(/more than 200 batches/i);
+      });
+    });
+  });
+
+  it('still allocates exactly 200 batches, summing to the request', async () => {
+    // A guard that only ever blocks is an outage: the largest permitted
+    // allocation must go through, and add up.
+    await withRollback(async (client) => {
+      const { orgId, userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedBatchItem(client, 'FB-02');
+        await seedManyBatches(client, orgId, itemId, siteId, 250, 1);
+        for (const q of [199, 200]) {
+          const { rows } = await client.query(
+            `select count(*)::int as legs, sum(quantity)::int as total
+             from public.select_batches_fefo($1,$2,$3)`,
+            [itemId, siteId, q],
+          );
+          expect(rows[0].legs).toBe(q);
+          expect(rows[0].total).toBe(q);
+        }
+      });
+    });
+  });
+
+  it('reports insufficient stock, not the bound, when stock is short', async () => {
+    // Insufficiency is the more useful answer and was the function's answer
+    // before the bound existed, so it takes precedence.
+    await withRollback(async (client) => {
+      const { orgId, userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedBatchItem(client, 'FB-03');
+        await seedManyBatches(client, orgId, itemId, siteId, 201, 1);
+        const error = await expectRejection(
+          client,
+          `select * from public.select_batches_fefo($1,$2,500)`,
+          [itemId, siteId],
+        );
+        expect(error.code).toBe('22023');
+        expect(error.message).toMatch(/insufficient unexpired stock/i);
+        expect(error.message).toMatch(/only 201/);
+      });
+    });
+  });
+
+  it('refuses a FEFO issue past the bound and moves no stock', async () => {
+    await withRollback(async (client) => {
+      const { orgId, userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedBatchItem(client, 'FB-04');
+        await seedManyBatches(client, orgId, itemId, siteId, 250, 1);
+        const error = await expectRejection(
+          client,
+          `select public.issue_stock_fefo($1,$2,201,'used',$3)`,
+          [itemId, siteId, randomUUID()],
+        );
+        expect(error.code).not.toBe('42883');
+        expect(error.message).toMatch(/more than 200 batches/i);
+        expect(await heldTotal(client, siteId)).toBe(250);
+      });
+    });
+  });
+});
+
 describe('issuing by FEFO', () => {
   it('issues across batches in expiry order', async () => {
     await withRollback(async (client) => {
