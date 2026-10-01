@@ -3,6 +3,11 @@
 **Created by Dr Ziyaad Moolla.** Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
 Proprietary — see [LICENSE](../../LICENSE) and [AUTHORSHIP.md](../../AUTHORSHIP.md).
 
+> **Overtaken in part, 2026-10-01.** D4 was built after this was written (2026-09-15,
+> `ca16a17`): 47 migrations, 321 tests. The counts and the "D3/D4 not started" lines
+> below are true as of 2026-09-08 and are left as written. Current counts live in
+> `HANDOFF.md`; D3's status lives in the plan's header and §8.
+
 **Read this first.** It supersedes `SESSION-HANDOFF-2026-08-20.md` as the current
 state of play. That document is **not** obsolete — its §3–§5 (every confirmed
 defect, the decisions and their reasoning, the mistakes and their cost) remain

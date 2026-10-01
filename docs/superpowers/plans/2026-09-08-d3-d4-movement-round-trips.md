@@ -3,7 +3,9 @@
 **Created by Dr Ziyaad Moolla.** Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
-**Status:** plan, awaiting approval. Nothing implemented.
+**Status:** approved. **D4 done** (2026-09-15, `ca16a17`, migrations `20260915090000`
+and `20260915100000`). D3 baseline measured 2026-10-01 — see §8. D3 itself not started;
+whether to build it is decided against that measurement.
 **Date:** 2026-09-08
 **Findings:** D3 (R1) and D4 (R2) from the round-two review.
 **Prerequisite reading:** `SESSION-HANDOFF-2026-08-20.md` §6, and §0 on the D7 helpers.
@@ -176,6 +178,69 @@ Two commits, because D4 stands alone and is worth being separately revertable.
 The remaining review items — D6 (bound `select_batches_fefo`), D8 (grant
 ceremony removal), C4 (`convert_quantity` discreteness anchor) — and the index
 measurement D2 left open. None is blocked by this work.
+
+## 8. D3 baseline, measured 2026-10-01
+
+**Instrument:** `scripts/measure-movement-statements.cjs`. One transaction, always
+rolled back. Two facts about the instrument matter more than the numbers:
+
+- **The §5 method as written would have been blind.** `pg_stat_statements.track` is
+  `top` on this project, so it records the outer `record_movement` call and nothing
+  inside it. The script sets `track = 'all'` *locally* (permitted to `postgres`, probed
+  2026-10-01) and diffs counters between snapshots on `toplevel = false`. It never calls
+  `pg_stat_statements_reset()`, which is cluster-wide and would wipe the dashboard's
+  statistics.
+- **Controls, both passed.** Idle control: two snapshots with nothing between them
+  diffed to zero, so no other session polluted the counts. Positive control: every
+  measured call showed the `stock_movements` INSERT, so the instrument can see inside
+  the function.
+
+**Nested statements per `record_movement`, at HEAD `ca16a17`:**
+
+| Shape | Total | `locations` | `batches` | `memberships` (= `current_org_id()`) |
+|---|---|---|---|---|
+| receipt, quantity item, into a site | 30 | 4 | 1 | 5 |
+| issue, batch item, from a department | 42 | 5 | 2 | 12 |
+| transfer_out, site → site | 44 | 7 | 1 | 9 |
+| transfer_out, site → in_transit | 44 | 7 | 1 | 9 |
+
+The `locations` column includes 2–4 foreign-key checks per movement
+(`SELECT … FOR KEY SHARE`, fired by the ledger, holdings and audit inserts). Those are
+inherent to the foreign keys, and D3 cannot remove them.
+
+**What D3 as planned would remove** (a projection from the statement list, not yet a
+measurement): the two existence checks become one fetch (−1 in every shape); the batch
+existence and expiry reads become one (−1, issue only); `site_timezone`'s join and its
+`current_org_id()` call (−2, issue only); `site_of` twice, each with its
+`current_org_id()` call (−4, transfers only).
+
+| Shape | Now | After D3 (projected) | Saving |
+|---|---|---|---|
+| receipt | 30 | 29 | 3% |
+| issue | 42 | 38 | 10% |
+| transfer_out | 44 | 39 | 11% |
+
+**What the measurement says that the review did not.**
+
+1. **The largest repeated cost is `current_org_id()`, not `locations`.** It runs 5–12
+   times per movement. D3 removes at most 2 of those, indirectly. Most of the rest come
+   from inside `has_permission`, whose body references `current_org_id()` four times. An
+   issue at a department runs it 12 times, against 5 for a receipt at a site. The
+   standing rules already close the obvious fix: a `security definer` function never
+   accepts the organisation as a parameter, and a session-setting cache could be forged
+   by the client. The only safe reduction found is evaluating it once inside
+   `has_permission` (a CTE or `(select …)` initplan) — no signature change, but it
+   touches the function the resource-before-grant gate exists to protect.
+2. **These are in-server statements, not network round trips.** Each is an indexed point
+   lookup. The only crossing to Ireland is the client's call, so the review's "~24 round
+   trips" overstated the cost by framing. No latency figure is claimed here, for the
+   reason in §5: the tables are near-empty, so timings would be degenerate.
+
+**Decision pending (2026-10-01).** Recommendation on record: **close D3 as measured and
+not worth the helper-signature churn**, keep this baseline as the comparison point, and
+move to D6, the only open performance item with a measured cost. If a populated
+measurement ever shows the movement path is server-bound, the `has_permission`
+single-evaluation change is the first lever, ahead of the D3 collapse.
 
 ---
 

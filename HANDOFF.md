@@ -10,11 +10,13 @@ review rounds** (2026-08-20) and complete remediation of both. Round one, two ax
 confirmed cross-tenant breach and nine spec gaps. Round two, four axes, reviewed the
 remediation itself and found seven more confirmed defects — **five of them introduced by the
 round-one fixes**. All closed. Then **D2, keyset pagination**, which also closed the
-direct-read door on the three unbounded-growth tables. **45 migrations, 26 test files,
-319 tests, all passing.**
+direct-read door on the three unbounded-growth tables. Then **D4** (2026-09-15), the
+site-lookup equality rewrite. **47 migrations** (verified against the live
+`schema_migrations` 2026-10-01), **26 test files, 321 tests** passing at the D4 commit.
 
 Remaining in the core plan: Task 6 (transfers), Task 7 (structural gates extended), Task 8
-(adversarial pass). Next up and **already planned, not started**: D3 and D4, in
+(adversarial pass). **D3 is next but not decided**: its baseline statement count was
+measured 2026-10-01 so the build/skip call is made on data — see §8 of
 `docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`.
 
 **→ For the next session, read
@@ -27,7 +29,8 @@ and the standing rules is still the best account of why the inventory core is sh
 is. This file is the project-level companion.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-09-08 (supersedes the 2026-08-20 version). Header kept in
+**Handoff updated:** 2026-10-01 (counts, D4, keepalive; the 2026-09-08 session handoff
+remains the narrative). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -132,6 +135,12 @@ application.
   reproducible from the repo. Invoke as `npx supabase`.
 - Node 22.22.3, npm 10.9.8, git 2.54.0.
 - Git prints CRLF warnings on every commit. Cosmetic on Windows; ignore.
+- **Keepalive.** `scripts/keepalive.cjs` runs one read so the free tier does not
+  idle-pause `steward-dev`. Windows scheduled task **`Steward keepalive`**, every 3 days at
+  09:00, catches up if the machine was off (registered 2026-10-01). Each run appends one
+  line to `scripts/keepalive.log` (gitignored). Before that date the script existed but
+  nothing scheduled it — it had been run by hand twice. Delete the script and the task the
+  day Steward moves to Pro.
 
 ### `.env` — the connection string specifics
 
@@ -249,12 +258,11 @@ future non-bypassing role.
 - Repo linked to `steward-dev` (link state is gitignored — it is per-developer).
 - `.env` working, verified by live connection.
 - **Foundation Tasks 0–7, inventory core Tasks 1–5, and two complete review-remediation
-  rounds, then D2 pagination.** 45 migrations applied, 319 tests passing across 26 files.
-  The migration count
-  was verified against the live database's own `schema_migrations`, not counted from the
-  folder: 45 applied, 45 files, names matching one for one, no drift in either direction.
-  Earlier revisions of this file said 43. That was a miscount, not a missing pair — do not
-  "correct" it back without asking the database first.
+  rounds, then D2 pagination, then D4.** 47 migrations applied, 321 tests across 26 files
+  at the D4 commit. The migration count was verified against the live database's own
+  `schema_migrations`, not counted from the folder: 47 applied, 47 files (2026-10-01).
+  Earlier revisions of this file said 43 and then 45. Each was right or wrong at its date —
+  do not "correct" the number without asking the database first.
 - **Implementation review (2026-08-07)** —
   `docs/superpowers/specs/2026-08-07-implementation-review.md`. Five defects found in
   shipped code, one critical and live, all fixed and covered by tests. Read it before
@@ -268,7 +276,8 @@ future non-bypassing role.
 **Operational note — the free tier pauses the project.** `steward-dev` went `INACTIVE`
 after a few idle days and every test failed with `tenant/user … not found` from the
 pooler. It is not a credentials problem. Check project status and restore it. This is
-one of the reasons Pro is a go-live prerequisite.
+one of the reasons Pro is a go-live prerequisite. The keepalive task (§4) is the stopgap;
+if it ever stops firing, `scripts/keepalive.log` stops growing — check that first.
 
 **Not done:**
 - **Performance and conformance items still open after round two**: D2 pagination (the
@@ -289,7 +298,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **319 tests across 26 files, roughly 16 minutes**:
+**Test suite:** `npm test` → `vitest run`. **321 tests across 26 files, roughly 16 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -554,16 +563,16 @@ and backdating, and erasing a trail by deleting its organisation.
 **→ Start here: [`docs/superpowers/SESSION-HANDOFF-2026-08-20.md`](docs/superpowers/SESSION-HANDOFF-2026-08-20.md)**,
 section 6, which lists the open work in priority order with the reasoning for that order.
 
-**Recommended next, in this order:**
+**Recommended next, in this order** (revised 2026-10-01; D2 done 2026-09-07, D4 done
+2026-09-15):
 
-1. **D2 — pagination.** The largest remaining scale gap. Zero keyset pagination exists
-   anywhere against a spec requiring it "on every list", and `authenticated` holds unbounded
-   `SELECT` on six tables including the ledger.
-2. **D3 — round trips.** `record_movement` makes ~24 per movement, five of them reads of
-   `locations`. Now much easier than before the D7 extraction, because those reads sit in
-   named helpers.
-3. **D4, D6, D8, C4** — the remaining performance and conformance items, all small.
-4. **Then Task 6 (transfers)**, which the original inventory core plan left open.
+1. **D3 — build or close, on the measurement.** The plan's §8 holds the 2026-10-01
+   statement-count baseline. These are in-server statements on indexed lookups, not network
+   round trips, so the saving is bounded; it is weighed against rewriting helper signatures
+   on the security-ordered path.
+2. **D6, D8, C4** — the remaining performance and conformance items, all small. D6 is the
+   only one with a measured cost (2,110 ms over 300k candidate holdings).
+3. **Then Task 6 (transfers)**, which the original inventory core plan left open.
    `stock_movements.operation_id` was built with transfers in mind and will tie a dispatch
    to its receipt.
 
