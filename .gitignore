@@ -4,6 +4,9 @@ dist/
 .env.*
 !.env.example
 
+# Per-machine run log for scripts/keepalive.cjs
+scripts/keepalive.log
+
 # Supabase CLI local state
 .branches
 .temp
