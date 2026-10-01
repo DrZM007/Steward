@@ -11,13 +11,15 @@ confirmed cross-tenant breach and nine spec gaps. Round two, four axes, reviewed
 remediation itself and found seven more confirmed defects — **five of them introduced by the
 round-one fixes**. All closed. Then **D2, keyset pagination**, which also closed the
 direct-read door on the three unbounded-growth tables. Then **D4** (2026-09-15), the
-site-lookup equality rewrite. **47 migrations** (verified against the live
-`schema_migrations` 2026-10-01), **26 test files, 321 tests** passing at the D4 commit.
+site-lookup equality rewrite. Then **D6** (2026-10-01), the bounded FEFO selection:
+1–2 s down to 2–3 ms at 300k batches, refusing rather than clamping. **49 migrations**,
+**26 test files, 325 tests**, all passing 2026-10-01.
 
 Remaining in the core plan: Task 6 (transfers), Task 7 (structural gates extended), Task 8
 (adversarial pass). **D3 closed, not built** (2026-10-01): measured at 1–5 statements
 saved per movement, not worth rewriting the helper signatures — see §8 of
-`docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`. **D6 is next.**
+`docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`. **D6 done**
+(`docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`). **D8 and C4 are next.**
 
 **→ For the next session, read
 [`docs/superpowers/SESSION-HANDOFF-2026-09-08.md`](docs/superpowers/SESSION-HANDOFF-2026-09-08.md)
@@ -258,9 +260,10 @@ future non-bypassing role.
 - Repo linked to `steward-dev` (link state is gitignored — it is per-developer).
 - `.env` working, verified by live connection.
 - **Foundation Tasks 0–7, inventory core Tasks 1–5, and two complete review-remediation
-  rounds, then D2 pagination, then D4.** 47 migrations applied, 321 tests across 26 files
-  at the D4 commit. The migration count was verified against the live database's own
-  `schema_migrations`, not counted from the folder: 47 applied, 47 files (2026-10-01).
+  rounds, then D2 pagination, D4, and D6.** 49 migrations applied, 325 tests across 26
+  files, all passing 2026-10-01. The migration count was verified against the live
+  database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
+  2026-10-01 before D6, which applied two more.
   Earlier revisions of this file said 43 and then 45. Each was right or wrong at its date —
   do not "correct" the number without asking the database first.
 - **Implementation review (2026-08-07)** —
@@ -298,7 +301,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **321 tests across 26 files, roughly 16 minutes**:
+**Test suite:** `npm test` → `vitest run`. **325 tests across 26 files, roughly 16 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -566,11 +569,15 @@ section 6, which lists the open work in priority order with the reasoning for th
 **Recommended next, in this order** (revised 2026-10-01; D2 done 2026-09-07, D4 done
 2026-09-15):
 
-1. **D6 — bound `select_batches_fefo`.** The only open performance item with a measured
-   cost (2,110 ms over 300k candidate holdings). D3 was closed 2026-10-01 after
-   measurement; its baseline stays in that plan's §8.
-2. **D8, C4** — the remaining conformance items, both small.
+1. **D8, C4** — the remaining conformance items, both small. (D6 done 2026-10-01; D3
+   closed after measurement.)
+2. **The D2 index-selection measurement** — `scripts/measure-fefo.cjs` shows how to seed
+   volume in a rolled-back transaction, and now cleans up after itself.
 3. **Then Task 6 (transfers)**, which the original inventory core plan left open.
+
+**Housekeeping owed:** `steward-dev` is 320 MB of the free tier's 500 MB, about 300 MB of
+it reclaimable space left in `batches` and `stock_holdings` by the D6 measurement runs. A
+`VACUUM FULL public.batches, public.stock_holdings` returns it; it was not run in-session.
    `stock_movements.operation_id` was built with transfers in mind and will tie a dispatch
    to its receipt.
 
