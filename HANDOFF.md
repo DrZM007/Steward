@@ -15,9 +15,9 @@ site-lookup equality rewrite. **47 migrations** (verified against the live
 `schema_migrations` 2026-10-01), **26 test files, 321 tests** passing at the D4 commit.
 
 Remaining in the core plan: Task 6 (transfers), Task 7 (structural gates extended), Task 8
-(adversarial pass). **D3 is next but not decided**: its baseline statement count was
-measured 2026-10-01 so the build/skip call is made on data — see §8 of
-`docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`.
+(adversarial pass). **D3 closed, not built** (2026-10-01): measured at 1–5 statements
+saved per movement, not worth rewriting the helper signatures — see §8 of
+`docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`. **D6 is next.**
 
 **→ For the next session, read
 [`docs/superpowers/SESSION-HANDOFF-2026-09-08.md`](docs/superpowers/SESSION-HANDOFF-2026-09-08.md)
@@ -566,12 +566,10 @@ section 6, which lists the open work in priority order with the reasoning for th
 **Recommended next, in this order** (revised 2026-10-01; D2 done 2026-09-07, D4 done
 2026-09-15):
 
-1. **D3 — build or close, on the measurement.** The plan's §8 holds the 2026-10-01
-   statement-count baseline. These are in-server statements on indexed lookups, not network
-   round trips, so the saving is bounded; it is weighed against rewriting helper signatures
-   on the security-ordered path.
-2. **D6, D8, C4** — the remaining performance and conformance items, all small. D6 is the
-   only one with a measured cost (2,110 ms over 300k candidate holdings).
+1. **D6 — bound `select_batches_fefo`.** The only open performance item with a measured
+   cost (2,110 ms over 300k candidate holdings). D3 was closed 2026-10-01 after
+   measurement; its baseline stays in that plan's §8.
+2. **D8, C4** — the remaining conformance items, both small.
 3. **Then Task 6 (transfers)**, which the original inventory core plan left open.
    `stock_movements.operation_id` was built with transfers in mind and will tie a dispatch
    to its receipt.

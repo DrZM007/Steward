@@ -3,9 +3,9 @@
 **Created by Dr Ziyaad Moolla.** Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
-**Status:** approved. **D4 done** (2026-09-15, `ca16a17`, migrations `20260915090000`
-and `20260915100000`). D3 baseline measured 2026-10-01 — see §8. D3 itself not started;
-whether to build it is decided against that measurement.
+**Status:** complete. **D4 done** (2026-09-15, `ca16a17`, migrations `20260915090000`
+and `20260915100000`). **D3 closed, not built** (2026-10-01, author's decision) after
+its baseline was measured — see §8.
 **Date:** 2026-09-08
 **Findings:** D3 (R1) and D4 (R2) from the round-two review.
 **Prerequisite reading:** `SESSION-HANDOFF-2026-08-20.md` §6, and §0 on the D7 helpers.
@@ -236,9 +236,10 @@ existence and expiry reads become one (−1, issue only); `site_timezone`'s join
    trips" overstated the cost by framing. No latency figure is claimed here, for the
    reason in §5: the tables are near-empty, so timings would be degenerate.
 
-**Decision pending (2026-10-01).** Recommendation on record: **close D3 as measured and
-not worth the helper-signature churn**, keep this baseline as the comparison point, and
-move to D6, the only open performance item with a measured cost. If a populated
+**Decided 2026-10-01 by the author: D3 is closed, not built.** It was measured and is
+not worth the helper-signature churn on the security-ordered path. This baseline stays as
+the comparison point; work moves to D6, the only open performance item with a measured
+cost. If a populated
 measurement ever shows the movement path is server-bound, the `has_permission`
 single-evaluation change is the first lever, ahead of the D3 collapse.
 
