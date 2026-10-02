@@ -392,6 +392,12 @@ scheduled report delivery by email.
 
 ## 10. Open decisions
 
+- **The product name, before any commercial use.** Knockout search 2026-10-02
+  (`docs/superpowers/specs/2026-10-02-name-conflict-knockout.md`) rates plain "Steward" high
+  risk: a live Kenyan "Steward" ERP with inventory, crowded STEWARD software marks in the US,
+  a new UK filing, and the Steward Health Care association. South Africa's register is
+  unsearched. Fine as an internal name; needs an attorney search or a rename before sale.
+
 - Pro upgrade timing (before go-live) and whether to add point-in-time recovery.
 - Retention periods for audit log and movement history — set against the organisation's
   record-retention policy and any trial-master-file requirements.
