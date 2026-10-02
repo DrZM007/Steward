@@ -35,6 +35,7 @@ function sourceFiles(): string[] {
     ...globSync('supabase/migrations/*.sql', { cwd: ROOT }),
     ...globSync('tests/**/*.ts', { cwd: ROOT }),
     ...globSync('*.ts', { cwd: ROOT }),
+    ...globSync('scripts/*.cjs', { cwd: ROOT }),
   ].map((f) => String(f).split('\\').join('/'));
 }
 
@@ -95,6 +96,15 @@ describe('authorship and licensing', () => {
     expect(missing).toEqual([]);
   });
 
+  it('carries an authorship header in every script', () => {
+    // scripts/ holds the brand build and the measurement harnesses. It sat
+    // outside every check until 2026-10-01.
+    const scripts = sourceFiles().filter((f) => f.endsWith('.cjs'));
+    expect(scripts.length).toBeGreaterThan(0);
+    const missing = scripts.filter((f) => !read(f).includes(`Created by ${AUTHOR}`));
+    expect(missing).toEqual([]);
+  });
+
   it('carries a copyright notice in every source file', () => {
     const missing = sourceFiles().filter((f) => !COPYRIGHT.test(read(f)));
     expect(missing).toEqual([]);
@@ -118,6 +128,6 @@ describe('authorship and licensing', () => {
     // raise this number in the same commit.
     const self = read('tests/structural/authorship.test.ts');
     const count = (self.match(/\n {2}it\(/g) ?? []).length;
-    expect(count).toBeGreaterThanOrEqual(12);
+    expect(count).toBeGreaterThanOrEqual(13);
   });
 });
