@@ -575,6 +575,15 @@ section 6, which lists the open work in priority order with the reasoning for th
    volume in a rolled-back transaction, and now cleans up after itself.
 3. **Then Task 6 (transfers)**, which the original inventory core plan left open.
 
+**Brand starter pack (2026-10-01).** `brand/` holds the Ledger Card identity: symbol in
+three drawn tiers, hand-built wordmark, lockups, ZM authorship seal, icon set, four empty
+states, social card, PDF header. Consumers use logical ids through `brand/dist/outputs.json`;
+colours live only in `brand/tokens.json`. Build with `node scripts/build-brand.cjs` (headless
+Edge, from an ordinary terminal), review with `node scripts/brand-contact-sheet.cjs`. Tripwires
+in `tests/structural/brand.test.ts`. Design record: `PRODUCT.md`, `DESIGN.md` and
+`.impeccable/surfaces/brand.md`; impeccable leads all Steward visual work. "Steward" is **not**
+trademark-checked.
+
 **Housekeeping owed:** `steward-dev` is 320 MB of the free tier's 500 MB, about 300 MB of
 it reclaimable space left in `batches` and `stock_holdings` by the D6 measurement runs. A
 `VACUUM FULL public.batches, public.stock_holdings` returns it; it was not run in-session.
