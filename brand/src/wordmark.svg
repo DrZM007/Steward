@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 28 386 72">
+  <title>Steward wordmark</title>
+  <desc>Master source. Hand-built monoline letters, no font, cut square like the symbol's rules (butt ends, mitred joins; the w is clipped flat to the x-height and baseline): stroke 12, x-height 52, cap and ascender 72, baseline y 100. Bowls are circles of centre-line radius 20; the S is two arcs of radius 14 over 16. Fully original, so no typeface licence applies. Created by Dr Ziyaad Moolla. Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.</desc>
+  <metadata>Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved. Proprietary. steward-provenance:dzm-2026</metadata>
+  <defs><clipPath id="steward-wordmark-w"><rect x="150" y="48" width="80" height="52"/></clipPath></defs>
+  <g class="s-text" fill="none" stroke-width="12" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4">
+    <path d="M32.72 39A14 14 0 1 0 22 62A16 16 0 1 1 9.74 88.28"/>
+    <path d="M70 30V84A10 10 0 0 0 80 94H90M54 54H90"/>
+    <path d="M98 74H144A20 20 0 1 0 139.32 86.86"/>
+    <path clip-path="url(#steward-wordmark-w)" d="M157.1 40L176 94L190 52L204 94L222.9 40"/>
+    <path d="M276 74A20 20 0 1 0 236 74A20 20 0 1 0 276 74M276 48V100"/>
+    <path d="M294 100V48M294 74A20 20 0 0 1 324 56.68"/>
+    <path d="M380 74A20 20 0 1 0 340 74A20 20 0 1 0 380 74M380 28V100"/>
+  </g>
+</svg>

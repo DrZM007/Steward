@@ -1,0 +1,7 @@
+# Steward. Created by Dr Ziyaad Moolla. Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.
+# Brand sources and outputs stay LF so built files are byte-identical on every
+# checkout; the freshness hash also normalises line endings, as a second net.
+brand/**/*.svg  text eol=lf
+brand/**/*.json text eol=lf
+brand/**/*.css  text eol=lf
+*.png binary

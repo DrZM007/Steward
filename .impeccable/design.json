@@ -1,0 +1,491 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-02T06:27:00.513Z",
+  "title": "Design System: Steward",
+  "extensions": {
+    "colorMeta": {
+      "tile": {
+        "role": "primary",
+        "displayName": "Ledger Green",
+        "canonical": "#1E4636",
+        "oklch": "oklch(36.0% 0.054 165.1)",
+        "tonalRamp": [
+          "#001007",
+          "#022D1E",
+          "#234B3B",
+          "#436B5A",
+          "#648D7A",
+          "#86B09D",
+          "#A9D5C1",
+          "#CEFBE6"
+        ]
+      },
+      "tile-dark": {
+        "role": "primary",
+        "displayName": "Ledger Green (dark theme)",
+        "canonical": "#35775B",
+        "oklch": "oklch(51.8% 0.082 163.4)",
+        "tonalRamp": [
+          "#001007",
+          "#002D1D",
+          "#004F35",
+          "#2D7054",
+          "#509275",
+          "#73B597",
+          "#97DABA",
+          "#C2FFE1"
+        ]
+      },
+      "mark": {
+        "role": "secondary",
+        "displayName": "Rule Paper",
+        "canonical": "#EAF1EA",
+        "oklch": "oklch(95.1% 0.012 145.5)",
+        "tonalRamp": [
+          "#080D08",
+          "#222722",
+          "#3E443E",
+          "#5D635D",
+          "#7E847E",
+          "#A1A7A1",
+          "#C4CBC4",
+          "#EAF1EA"
+        ]
+      },
+      "hair": {
+        "role": "secondary",
+        "displayName": "Pale Rule Green",
+        "canonical": "#8FB59A",
+        "oklch": "oklch(73.8% 0.056 153.9)",
+        "tonalRamp": [
+          "#001004",
+          "#092D18",
+          "#284B34",
+          "#476B53",
+          "#688D73",
+          "#8AB095",
+          "#AED5B9",
+          "#D2FADD"
+        ]
+      },
+      "hair-dark": {
+        "role": "secondary",
+        "displayName": "Pale Rule Green (dark theme)",
+        "canonical": "#A9CBB3",
+        "oklch": "oklch(81.0% 0.049 154.4)",
+        "tonalRamp": [
+          "#001004",
+          "#0E2C1A",
+          "#2C4A36",
+          "#4B6A55",
+          "#6B8B75",
+          "#8DAF97",
+          "#B1D3BB",
+          "#D6F9E0"
+        ]
+      },
+      "deep": {
+        "role": "secondary",
+        "displayName": "Deep Ruling",
+        "canonical": "#285A45",
+        "oklch": "oklch(42.6% 0.065 163.8)",
+        "tonalRamp": [
+          "#001007",
+          "#002D1D",
+          "#1A4D38",
+          "#3B6D57",
+          "#5D8F78",
+          "#7FB29A",
+          "#A2D7BE",
+          "#C7FDE3"
+        ]
+      },
+      "deep-dark": {
+        "role": "secondary",
+        "displayName": "Deep Ruling (dark theme)",
+        "canonical": "#2B6049",
+        "oklch": "oklch(44.6% 0.069 163.0)",
+        "tonalRamp": [
+          "#001007",
+          "#002D1D",
+          "#164D37",
+          "#396E56",
+          "#5A9077",
+          "#7DB399",
+          "#A0D8BC",
+          "#C5FEE1"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Ledger Ink",
+        "canonical": "#15211B",
+        "oklch": "oklch(23.4% 0.021 162.6)",
+        "tonalRamp": [
+          "#040E09",
+          "#1C2822",
+          "#38463F",
+          "#57655E",
+          "#78867F",
+          "#9AA9A1",
+          "#BECEC5",
+          "#E3F3EA"
+        ]
+      },
+      "text-dark": {
+        "role": "neutral",
+        "displayName": "Ledger Ink (dark theme)",
+        "canonical": "#EAF1EA",
+        "oklch": "oklch(95.1% 0.012 145.5)",
+        "tonalRamp": [
+          "#080D08",
+          "#222722",
+          "#3E443E",
+          "#5D635D",
+          "#7E847E",
+          "#A1A7A1",
+          "#C4CBC4",
+          "#EAF1EA"
+        ]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Cool Ledger Paper",
+        "canonical": "#EAF1EA",
+        "oklch": "oklch(95.1% 0.012 145.5)",
+        "tonalRamp": [
+          "#080D08",
+          "#222722",
+          "#3E443E",
+          "#5D635D",
+          "#7E847E",
+          "#A1A7A1",
+          "#C4CBC4",
+          "#EAF1EA"
+        ]
+      },
+      "ground-dark": {
+        "role": "neutral",
+        "displayName": "Cool Ledger Paper (dark theme)",
+        "canonical": "#0F1F18",
+        "oklch": "oklch(22.2% 0.026 164.6)",
+        "tonalRamp": [
+          "#020F08",
+          "#192922",
+          "#35473E",
+          "#54665D",
+          "#75887E",
+          "#97AAA1",
+          "#BACFC5",
+          "#DFF4EA"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Card Face",
+        "canonical": "#F7FAF6",
+        "oklch": "oklch(98.2% 0.006 137.8)",
+        "tonalRamp": [
+          "#0A0C09",
+          "#242623",
+          "#404340",
+          "#5F625F",
+          "#808380",
+          "#A3A6A2",
+          "#C7CAC6",
+          "#ECEFEB"
+        ]
+      },
+      "card-dark": {
+        "role": "neutral",
+        "displayName": "Card Face (dark theme)",
+        "canonical": "#16302A",
+        "oklch": "oklch(28.6% 0.034 177.0)",
+        "tonalRamp": [
+          "#000F0B",
+          "#102B25",
+          "#2E4842",
+          "#4D6861",
+          "#6D8982",
+          "#8FACA4",
+          "#B3D1C9",
+          "#D8F7EE"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Structure Line",
+        "canonical": "#1E4636",
+        "oklch": "oklch(36.0% 0.054 165.1)",
+        "tonalRamp": [
+          "#001007",
+          "#022D1E",
+          "#234B3B",
+          "#436B5A",
+          "#648D7A",
+          "#86B09D",
+          "#A9D5C1",
+          "#CEFBE6"
+        ]
+      },
+      "line-dark": {
+        "role": "neutral",
+        "displayName": "Structure Line (dark theme)",
+        "canonical": "#8FB59A",
+        "oklch": "oklch(73.8% 0.056 153.9)",
+        "tonalRamp": [
+          "#001004",
+          "#092D18",
+          "#284B34",
+          "#476B53",
+          "#688D73",
+          "#8AB095",
+          "#AED5B9",
+          "#D2FADD"
+        ]
+      },
+      "faint": {
+        "role": "neutral",
+        "displayName": "Faint Ruling",
+        "canonical": "#D3E2D5",
+        "oklch": "oklch(89.8% 0.024 149.4)",
+        "tonalRamp": [
+          "#050E06",
+          "#1D281F",
+          "#39463B",
+          "#58655A",
+          "#79877B",
+          "#9BA99D",
+          "#BFCEC1",
+          "#E4F3E6"
+        ]
+      },
+      "faint-dark": {
+        "role": "neutral",
+        "displayName": "Faint Ruling (dark theme)",
+        "canonical": "#1E3A2E",
+        "oklch": "oklch(32.2% 0.041 164.7)",
+        "tonalRamp": [
+          "#001007",
+          "#0F2B20",
+          "#2D493C",
+          "#4C695B",
+          "#6C8A7C",
+          "#8EAE9F",
+          "#B2D2C2",
+          "#D6F8E8"
+        ]
+      },
+      "alert": {
+        "role": "tertiary",
+        "displayName": "Refused Red",
+        "canonical": "#DC2626",
+        "oklch": "oklch(57.7% 0.215 27.3)",
+        "tonalRamp": [
+          "#200000",
+          "#4D0002",
+          "#810007",
+          "#B80010",
+          "#E73430",
+          "#FF7367",
+          "#FEB3AA",
+          "#FEE9E6"
+        ]
+      },
+      "alert-dark": {
+        "role": "tertiary",
+        "displayName": "Refused Red (dark theme)",
+        "canonical": "#F87171",
+        "oklch": "oklch(71.1% 0.166 22.2)",
+        "tonalRamp": [
+          "#200001",
+          "#4D000A",
+          "#800118",
+          "#AC2933",
+          "#D35053",
+          "#FC7474",
+          "#FFB2AF",
+          "#FFE9E7"
+        ]
+      },
+      "print": {
+        "role": "neutral",
+        "displayName": "Print White",
+        "canonical": "#FFFFFF",
+        "oklch": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "body": {
+        "displayName": "UI face",
+        "purpose": "Future interface text with tabular figures; no brand asset uses it. The wordmark is drawn paths."
+      }
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": [],
+    "symbolTiers": [
+      {
+        "name": "full",
+        "sizes": "128 px and up",
+        "grid": "64-unit, 1 u = 8 px at 512",
+        "parts": "header band, two column rules, two entry hairlines, double rule closing the Balance column"
+      },
+      {
+        "name": "mid",
+        "sizes": "48 to 96 px",
+        "grid": "48-unit whole-pixel; crisp at 48 and 96, slightly soft at 64 by design",
+        "parts": "as full, column rules and double rule heavier"
+      },
+      {
+        "name": "micro",
+        "sizes": "16 and 32 px, SVG favicon",
+        "grid": "16 px pixel grid",
+        "parts": "header band, one entry line, double rule; no stem"
+      }
+    ],
+    "themes": {
+      "light": "default :root",
+      "dark": ":root[data-theme=\"dark\"] in brand/tokens.css"
+    },
+    "source": "brand/tokens.json is normative; brand/tokens.css is generated from it"
+  },
+  "components": [
+    {
+      "name": "Symbol, full tier",
+      "kind": "custom",
+      "refersTo": "symbol-tile",
+      "description": "The ledger card symbol at 128 px and up.",
+      "html": "<svg class=\"ds-symbol\" viewBox=\"0 0 512 512\" width=\"128\" height=\"128\" role=\"img\" aria-label=\"Steward symbol\"><rect class=\"ds-f-tile\" width=\"512\" height=\"512\" rx=\"96\"/><rect class=\"ds-f-mark\" x=\"88\" y=\"96\" width=\"336\" height=\"56\"/><path class=\"ds-s-hair\" fill=\"none\" stroke-width=\"8\" d=\"M88 220H424M88 284H424\"/><path class=\"ds-s-mark\" fill=\"none\" stroke-width=\"8\" d=\"M200 168V424M312 168V424\"/><rect class=\"ds-f-mark\" x=\"332\" y=\"324\" width=\"92\" height=\"16\"/><rect class=\"ds-f-mark\" x=\"332\" y=\"356\" width=\"92\" height=\"16\"/></svg>",
+      "css": ".ds-symbol{display:block}.ds-f-tile{fill:var(--steward-tile, #1E4636)}.ds-f-mark{fill:var(--steward-mark, #EAF1EA)}.ds-s-mark{stroke:var(--steward-mark, #EAF1EA)}.ds-s-hair{stroke:var(--steward-hair, #8FB59A)}.ds-f-hair{fill:var(--steward-hair, #8FB59A)}.ds-s-text{stroke:var(--steward-text, #15211B)}.ds-f-text{fill:var(--steward-text, #15211B)}"
+    },
+    {
+      "name": "Symbol, micro tier",
+      "kind": "custom",
+      "refersTo": "symbol-tile",
+      "description": "Favicon tier at 16 and 32 px: band, one entry line, double rule, no stem.",
+      "html": "<svg class=\"ds-symbol-micro\" viewBox=\"0 0 16 16\" width=\"32\" height=\"32\" shape-rendering=\"crispEdges\" role=\"img\" aria-label=\"Steward symbol\"><rect class=\"ds-f-tile\" width=\"16\" height=\"16\" rx=\"3\"/><rect class=\"ds-f-mark\" x=\"3\" y=\"3\" width=\"10\" height=\"2\"/><rect class=\"ds-f-hair\" x=\"3\" y=\"7\" width=\"10\" height=\"1\"/><rect class=\"ds-f-mark\" x=\"7\" y=\"10\" width=\"6\" height=\"1\"/><rect class=\"ds-f-mark\" x=\"7\" y=\"12\" width=\"6\" height=\"1\"/></svg>",
+      "css": ".ds-symbol-micro{display:block}.ds-f-tile{fill:var(--steward-tile, #1E4636)}.ds-f-mark{fill:var(--steward-mark, #EAF1EA)}.ds-s-mark{stroke:var(--steward-mark, #EAF1EA)}.ds-s-hair{stroke:var(--steward-hair, #8FB59A)}.ds-f-hair{fill:var(--steward-hair, #8FB59A)}.ds-s-text{stroke:var(--steward-text, #15211B)}.ds-f-text{fill:var(--steward-text, #15211B)}"
+    },
+    {
+      "name": "Horizontal lockup",
+      "kind": "custom",
+      "refersTo": "lockup-horizontal",
+      "description": "Symbol at 120 px, wordmark at scale 1, 28 px apart; the wordmark baseline sits on the closing double rule.",
+      "html": "<div class=\"ds-lockup\"><svg class=\"ds-symbol\" viewBox=\"0 0 512 512\" width=\"120\" height=\"120\" role=\"img\" aria-label=\"Steward symbol\"><rect class=\"ds-f-tile\" width=\"512\" height=\"512\" rx=\"96\"/><rect class=\"ds-f-mark\" x=\"88\" y=\"96\" width=\"336\" height=\"56\"/><path class=\"ds-s-hair\" fill=\"none\" stroke-width=\"8\" d=\"M88 220H424M88 284H424\"/><path class=\"ds-s-mark\" fill=\"none\" stroke-width=\"8\" d=\"M200 168V424M312 168V424\"/><rect class=\"ds-f-mark\" x=\"332\" y=\"324\" width=\"92\" height=\"16\"/><rect class=\"ds-f-mark\" x=\"332\" y=\"356\" width=\"92\" height=\"16\"/></svg><svg class=\"ds-wordmark\" viewBox=\"0 28 386 72\" width=\"386\" height=\"72\" role=\"img\" aria-label=\"Steward\"><defs><clipPath id=\"ds-w\"><rect x=\"150\" y=\"48\" width=\"80\" height=\"52\"/></clipPath></defs><g class=\"ds-s-text\" fill=\"none\" stroke-width=\"12\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\" stroke-miterlimit=\"4\"><path d=\"M32.72 39A14 14 0 1 0 22 62A16 16 0 1 1 9.74 88.28\"/><path d=\"M70 30V84A10 10 0 0 0 80 94H90M54 54H90\"/><path d=\"M98 74H144A20 20 0 1 0 139.32 86.86\"/><path clip-path=\"url(#ds-w)\" d=\"M157.1 40L176 94L190 52L204 94L222.9 40\"/><path d=\"M276 74A20 20 0 1 0 236 74A20 20 0 1 0 276 74M276 48V100\"/><path d=\"M294 100V48M294 74A20 20 0 0 1 324 56.68\"/><path d=\"M380 74A20 20 0 1 0 340 74A20 20 0 1 0 380 74M380 28V100\"/></g></svg></div>",
+      "css": ".ds-lockup{display:flex;align-items:flex-start;gap:28px}.ds-lockup .ds-wordmark{display:block;margin-top:15.6px}.ds-f-tile{fill:var(--steward-tile, #1E4636)}.ds-f-mark{fill:var(--steward-mark, #EAF1EA)}.ds-s-mark{stroke:var(--steward-mark, #EAF1EA)}.ds-s-hair{stroke:var(--steward-hair, #8FB59A)}.ds-f-hair{fill:var(--steward-hair, #8FB59A)}.ds-s-text{stroke:var(--steward-text, #15211B)}.ds-f-text{fill:var(--steward-text, #15211B)}"
+    },
+    {
+      "name": "Wordmark with closing rule",
+      "kind": "custom",
+      "refersTo": "lockup-horizontal",
+      "description": "The wordmark alone, carrying the double rule 12 px below the baseline so the signature survives without the symbol.",
+      "html": "<div class=\"ds-wordrule\"><svg class=\"ds-wordmark\" viewBox=\"0 28 386 72\" width=\"386\" height=\"72\" role=\"img\" aria-label=\"Steward\"><defs><clipPath id=\"ds-w\"><rect x=\"150\" y=\"48\" width=\"80\" height=\"52\"/></clipPath></defs><g class=\"ds-s-text\" fill=\"none\" stroke-width=\"12\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\" stroke-miterlimit=\"4\"><path d=\"M32.72 39A14 14 0 1 0 22 62A16 16 0 1 1 9.74 88.28\"/><path d=\"M70 30V84A10 10 0 0 0 80 94H90M54 54H90\"/><path d=\"M98 74H144A20 20 0 1 0 139.32 86.86\"/><path clip-path=\"url(#ds-w)\" d=\"M157.1 40L176 94L190 52L204 94L222.9 40\"/><path d=\"M276 74A20 20 0 1 0 236 74A20 20 0 1 0 276 74M276 48V100\"/><path d=\"M294 100V48M294 74A20 20 0 0 1 324 56.68\"/><path d=\"M380 74A20 20 0 1 0 340 74A20 20 0 1 0 380 74M380 28V100\"/></g></svg><svg class=\"ds-double-rule\" viewBox=\"0 0 386 15\" width=\"386\" height=\"15\" preserveAspectRatio=\"none\"><rect class=\"ds-f-text\" width=\"386\" height=\"5\"/><rect class=\"ds-f-text\" y=\"10\" width=\"386\" height=\"5\"/></svg></div>",
+      "css": ".ds-wordrule{display:flex;flex-direction:column;gap:12px;width:386px}.ds-f-tile{fill:var(--steward-tile, #1E4636)}.ds-f-mark{fill:var(--steward-mark, #EAF1EA)}.ds-s-mark{stroke:var(--steward-mark, #EAF1EA)}.ds-s-hair{stroke:var(--steward-hair, #8FB59A)}.ds-f-hair{fill:var(--steward-hair, #8FB59A)}.ds-s-text{stroke:var(--steward-text, #15211B)}.ds-f-text{fill:var(--steward-text, #15211B)}"
+    },
+    {
+      "name": "ZM seal",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "The single human signature on official output.",
+      "html": "<svg class=\"ds-seal\" viewBox=\"0 0 120 120\" width=\"110\" height=\"110\" role=\"img\" aria-label=\"ZM authorship seal\"><circle class=\"ds-s-text\" fill=\"none\" stroke-width=\"4\" cx=\"60\" cy=\"60\" r=\"56\"/><circle class=\"ds-s-text\" fill=\"none\" stroke-width=\"1.5\" cx=\"60\" cy=\"60\" r=\"48\"/><defs><clipPath id=\"ds-zm\"><rect x=\"20\" y=\"31\" width=\"80\" height=\"40\"/></clipPath></defs><path class=\"ds-s-text\" fill=\"none\" stroke-width=\"6\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\" clip-path=\"url(#ds-zm)\" d=\"M28 34H53L31 68H56M64 74V28L76.5 54L89 28V74\"/><rect class=\"ds-f-text\" x=\"38\" y=\"78\" width=\"44\" height=\"3.5\"/><rect class=\"ds-f-text\" x=\"38\" y=\"85\" width=\"44\" height=\"3.5\"/></svg>",
+      "css": ".ds-seal{display:block}.ds-f-tile{fill:var(--steward-tile, #1E4636)}.ds-f-mark{fill:var(--steward-mark, #EAF1EA)}.ds-s-mark{stroke:var(--steward-mark, #EAF1EA)}.ds-s-hair{stroke:var(--steward-hair, #8FB59A)}.ds-f-hair{fill:var(--steward-hair, #8FB59A)}.ds-s-text{stroke:var(--steward-text, #15211B)}.ds-f-text{fill:var(--steward-text, #15211B)}"
+    },
+    {
+      "name": "Empty state ground",
+      "kind": "card",
+      "refersTo": "empty-state",
+      "description": "Shared empty-state composition: faint ruling every 32 px, a margin rule, one baseline; shown with the empty bin.",
+      "html": "<svg class=\"ds-empty\" viewBox=\"0 0 480 320\" width=\"480\" height=\"320\" role=\"img\" aria-label=\"No stock here yet\"><rect class=\"ds-f-ground\" width=\"480\" height=\"320\"/><path class=\"ds-s-faint\" fill=\"none\" stroke-width=\"2\" d=\"M0 64H480M0 96H480M0 128H480M0 160H480M0 192H480M0 224H480M0 288H480M56 0V320\"/><path class=\"ds-s-line\" fill=\"none\" stroke-width=\"3\" stroke-linecap=\"round\" d=\"M40 256H440\"/><path class=\"ds-f-card ds-s-line\" stroke-width=\"4\" stroke-linejoin=\"round\" d=\"M168 168H312L300 256H180Z\"/><path class=\"ds-s-line\" fill=\"none\" stroke-width=\"4\" stroke-linecap=\"round\" d=\"M160 168H320\"/></svg>",
+      "css": ".ds-empty{display:block}.ds-f-ground{fill:var(--steward-ground, #EAF1EA)}.ds-s-faint{stroke:var(--steward-faint, #D3E2D5)}.ds-s-line{stroke:var(--steward-line, #1E4636)}.ds-f-card{fill:var(--steward-card, #F7FAF6)}"
+    },
+    {
+      "name": "Customer slot (placeholder)",
+      "kind": "custom",
+      "refersTo": "customer-slot",
+      "description": "Marks where a customer logo goes; never ships.",
+      "html": "<div class=\"ds-slot\" role=\"img\" aria-label=\"Customer logo slot\"></div>",
+      "css": ".ds-slot{width:334px;height:120px;box-sizing:border-box;border:3px dashed var(--steward-hair, #8FB59A);border-radius:10px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Ledger Card",
+    "overview": "Every Steward mark is a stock card ruled as a ledger: a header band, In, Out and Balance columns, entry hairlines, and the Balance column closed by one heavy double rule. The double rule is the signature. It closes the symbol, sits under the wordmark when the symbol is absent, underlines the ZM seal, and runs the width of the PDF header. Staff should recognise the card they keep by hand; nothing in the system reaches for the category's box-and-check glyph or blue-teal SaaS gradients.\n\nThe world is ledger green on cool ledger paper, near-black green ink, pale rule green. Colour is flat throughout. Depth, where it exists at all, comes from a paper card sitting on a paper ground with a structure line around it. The marks are drawn, not typeset: the wordmark and the ZM seal are hand-built monoline paths, square-cut like the rules of the symbol, so no typeface is embedded in any mark.\n\nThe system is currently a brand pack, not an interface. The UI face is recorded as a token for the interface to come; no brand asset uses it.",
+    "keyCharacteristics": [
+      "One symbol, drawn in three tiers for its size, not scaled.",
+      "Hairline rules plus one heavy double rule (bars and gap at 1:1).",
+      "Square-cut monoline lettering: butt ends, mitred joins, the w and M clipped flat.",
+      "Flat colour only. Every colour is a named role, themed light and dark.",
+      "Alert red is a product state colour, never a brand colour."
+    ],
+    "rules": [
+      {
+        "name": "The Red Is Not Brand Rule",
+        "body": "Alert red appears only in the refused state. It never touches a logo, symbol, seal, icon or social card.",
+        "section": "colors"
+      },
+      {
+        "name": "The Role Not Hex Rule",
+        "body": "A master names a role class; it never hard-codes a brand colour. A literal colour will not theme. The one exception is the monochrome mask icon, which is black by platform requirement.",
+        "section": "colors"
+      },
+      {
+        "name": "The Drawn Mark Rule",
+        "body": "No typeface is embedded in any mark. The wordmark, the ZM seal and the placeholder \"LOGO\" lettering are all paths.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Figure Rule",
+        "body": "Wherever the UI face sets numbers, it sets them tabular (`tabular-nums`).",
+        "section": "typography"
+      },
+      {
+        "name": "The Baseline On The Rule Rule",
+        "body": "In the horizontal lockup (534 x 120) the symbol is 120 px and the wordmark sits at scale about 1, 28 px to its right. The wordmark's x-height spans from the lower edge of the symbol's header band to the bottom edge of the closing double rule, so the wordmark's baseline sits on the double rule. This is the as-built rule. It departs from the direction contract's first-viewport wording, which matched cap height to the header band; the cap and ascender rise above the band instead.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat Ledger Rule",
+        "body": "Colour is flat fills and strokes only. A mark that needs a gradient or glow to read is the wrong drawing.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Square Cut Rule",
+        "body": "Marks (symbol, wordmark, seal) are square-cut: butt line ends, mitred joins, letters clipped flat at x-height and baseline.",
+        "section": "shapes"
+      },
+      {
+        "name": "The Measured Gap Rule",
+        "body": "The symbol's parts never touch. A 2-unit gap separates the header band from the column rules, and the column rule from the double rule, so the mark reads as a ruled card and never as letters.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do pick the symbol tier by rendered size: full at 128 px and up, mid at 48 to 96 px, micro at 16 and 32 px.",
+      "Do sit the wordmark's baseline on the symbol's closing double rule in the horizontal lockup, x-height spanning band edge to rule bottom.",
+      "Do carry the double rule (bars and gap at 1:1) wherever the symbol is absent and the signature must survive.",
+      "Do colour masters with role classes from `brand/tokens.json` so both themes build from one source.",
+      "Do keep the tile corner at 18.75% of the tile side in every tier.",
+      "Do set figures tabular when the UI face is used."
+    ],
+    "donts": [
+      "Don't use gradients, glass, glow or shadows.",
+      "Don't use alert red in any brand asset; it belongs to the refused state.",
+      "Don't embed a typeface in a mark or retype the wordmark in a font.",
+      "Don't add a stem under the band in the micro tier; it reads as a T.",
+      "Don't let the symbol's parts touch; the measured gaps keep it from reading as letters.",
+      "Don't use medical crosses, flasks, people, or a box-and-check glyph. (The ledger grid's own crossing rules are the world, not a cross.)",
+      "Don't ship the customer slot placeholder."
+    ]
+  }
+}

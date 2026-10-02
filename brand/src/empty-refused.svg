@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320">
+  <title>Refused, with the way forward</title>
+  <desc>Master source. An expired batch tag, its date field marked in the alert colour, and a dashed route carrying it to a quarantine bin: the refusal always shows where the stock goes instead. The only asset that uses the alert role. Created by Dr Ziyaad Moolla. Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.</desc>
+  <metadata>Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved. Proprietary. steward-provenance:dzm-2026</metadata>
+  <rect class="f-ground" width="480" height="320"/>
+  <path class="s-faint" fill="none" stroke-width="2" d="M0 64H480M0 96H480M0 128H480M0 160H480M0 192H480M0 224H480M0 288H480M56 0V320"/>
+  <path class="s-line" fill="none" stroke-width="3" stroke-linecap="round" d="M40 256H440"/>
+  <path class="f-card s-line" stroke-width="4" stroke-linejoin="round" d="M72 196H200L228 226L200 256H72Z"/>
+  <circle class="f-ground s-line" stroke-width="3" cx="202" cy="226" r="7"/>
+  <path class="s-faint" fill="none" stroke-width="2.5" d="M88 212H168"/>
+  <rect class="f-alert" x="88" y="226" width="80" height="12"/>
+  <path class="s-line" fill="none" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 12" d="M236 210C268 150 330 138 356 166"/>
+  <path class="f-line" d="M364 176L344.6 168.4L357.4 157.6Z"/>
+  <path class="f-card s-line" stroke-width="4" stroke-linejoin="round" d="M316 188H412L404 256H324Z"/>
+  <path class="s-line" fill="none" stroke-width="4" stroke-linecap="round" d="M310 188H418"/>
+</svg>

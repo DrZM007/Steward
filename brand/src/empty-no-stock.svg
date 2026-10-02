@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320">
+  <title>Empty state: no stock at this location</title>
+  <desc>Master source. An empty bin on the shelf line, its label card ruled but with nothing to balance. One of a set of four sharing one ground, one baseline (y 256) and one set of weights. No text: copy lives in the interface. Created by Dr Ziyaad Moolla. Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.</desc>
+  <metadata>Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved. Proprietary. steward-provenance:dzm-2026</metadata>
+  <rect class="f-ground" width="480" height="320"/>
+  <path class="s-faint" fill="none" stroke-width="2" d="M0 64H480M0 96H480M0 128H480M0 160H480M0 192H480M0 224H480M0 288H480M56 0V320"/>
+  <path class="s-line" fill="none" stroke-width="3" stroke-linecap="round" d="M40 256H440"/>
+  <path class="f-card s-line" stroke-width="4" stroke-linejoin="round" d="M168 168H312L300 256H180Z"/>
+  <path class="s-line" fill="none" stroke-width="4" stroke-linecap="round" d="M160 168H320"/>
+  <rect class="f-card s-line" stroke-width="3" x="208" y="196" width="64" height="40" rx="4"/>
+  <path class="f-line" d="M212 196H268A4 4 0 0 1 272 200V207H208V200A4 4 0 0 1 212 196Z"/>
+  <path class="s-line" fill="none" stroke-width="2" d="M240 207V236"/>
+</svg>

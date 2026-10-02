@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 48">
+  <title>Ledger ruling tile</title>
+  <desc>Master source. A repeating background of ledger ruling: one entry line every 48 px and a column rule every 240 px, flat colour. Created by Dr Ziyaad Moolla. Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.</desc>
+  <metadata>Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved. Proprietary. steward-provenance:dzm-2026</metadata>
+  <rect class="f-ground" width="240" height="48"/>
+  <path class="s-faint" fill="none" stroke-width="2" d="M0 47H240M1 0V48"/>
+</svg>

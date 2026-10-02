@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <title>Steward mask icon (monochrome)</title>
+  <desc>Master source. Single-colour silhouette of the micro symbol for pinned tabs: the tile with the header band, entry line and double rule cut out. Literal colour by design; the browser recolours it. Created by Dr Ziyaad Moolla. Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.</desc>
+  <metadata>Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved. Proprietary. steward-provenance:dzm-2026</metadata>
+  <path fill="#000000" fill-rule="evenodd" d="M3 0H13A3 3 0 0 1 16 3V13A3 3 0 0 1 13 16H3A3 3 0 0 1 0 13V3A3 3 0 0 1 3 0ZM3 3V5H13V3ZM3 7V8H13V7ZM7 10V11H13V10ZM7 12V13H13V12Z"/>
+</svg>

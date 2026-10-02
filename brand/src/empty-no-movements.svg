@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320">
+  <title>Empty state: no movements yet</title>
+  <desc>Master source. A blank ledger card standing on the shelf line: header band, In / Out / Balance columns, entry lines with nothing written, no closing rule yet. Created by Dr Ziyaad Moolla. Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.</desc>
+  <metadata>Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved. Proprietary. steward-provenance:dzm-2026</metadata>
+  <rect class="f-ground" width="480" height="320"/>
+  <path class="s-faint" fill="none" stroke-width="2" d="M0 64H480M0 96H480M0 128H480M0 160H480M0 192H480M0 224H480M0 288H480M56 0V320"/>
+  <path class="s-line" fill="none" stroke-width="3" stroke-linecap="round" d="M40 256H440"/>
+  <rect class="f-card s-line" stroke-width="4" x="176" y="96" width="128" height="160" rx="6"/>
+  <path class="f-line" d="M182 96H298A6 6 0 0 1 304 102V122H176V102A6 6 0 0 1 182 96Z"/>
+  <path class="s-line" fill="none" stroke-width="2.5" d="M219 122V250M261 122V250"/>
+  <path class="s-faint" fill="none" stroke-width="2.5" d="M184 154H296M184 186H296M184 218H296"/>
+</svg>

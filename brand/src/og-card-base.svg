@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">
+  <title>Social card base</title>
+  <desc>Master source. The ledger card drenched to 1200 x 630: header band across the top, the Balance column on the right with its entry lines and closing double rule, and ledger ruling under the wordmark area. The wordmark is composed on top, its baseline on the double rule's bottom edge. Created by Dr Ziyaad Moolla. Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.</desc>
+  <metadata>Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved. Proprietary. steward-provenance:dzm-2026</metadata>
+  <rect class="f-tile" width="1200" height="630"/>
+  <path class="s-deep" fill="none" stroke-width="3" d="M96 216H736M96 296H736M96 536H736"/>
+  <rect class="f-mark" x="96" y="96" width="1008" height="40"/>
+  <path class="s-mark" fill="none" stroke-width="4" d="M768 136V534"/>
+  <path class="s-hair" fill="none" stroke-width="3" d="M768 216H1104M768 296H1104M768 376H1104"/>
+  <rect class="f-mark" x="768" y="420" width="336" height="16"/>
+  <rect class="f-mark" x="768" y="452" width="336" height="16"/>
+</svg>

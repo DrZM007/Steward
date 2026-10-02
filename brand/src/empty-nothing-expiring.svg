@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320">
+  <title>Empty state: nothing expiring</title>
+  <desc>Master source. A batch tag resting on the shelf line, its date field closed by a calm double rule: everything balances, nothing is due. Created by Dr Ziyaad Moolla. Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.</desc>
+  <metadata>Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved. Proprietary. steward-provenance:dzm-2026</metadata>
+  <rect class="f-ground" width="480" height="320"/>
+  <path class="s-faint" fill="none" stroke-width="2" d="M0 64H480M0 96H480M0 128H480M0 160H480M0 192H480M0 224H480M0 288H480M56 0V320"/>
+  <path class="s-line" fill="none" stroke-width="3" stroke-linecap="round" d="M40 256H440"/>
+  <path class="s-line" fill="none" stroke-width="3" stroke-linecap="round" d="M309 226C340 226 352 202 384 204"/>
+  <path class="f-card s-line" stroke-width="4" stroke-linejoin="round" d="M152 196H300L328 226L300 256H152Z"/>
+  <circle class="f-ground s-line" stroke-width="3" cx="302" cy="226" r="7"/>
+  <path class="s-faint" fill="none" stroke-width="2.5" d="M168 212H264"/>
+  <rect class="f-line" x="168" y="226" width="96" height="6"/>
+  <rect class="f-line" x="168" y="238" width="96" height="6"/>
+</svg>

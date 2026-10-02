@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <title>Steward symbol, mid tier (48 to 96 px)</title>
+  <desc>Master source. The full tier redrawn for mid sizes on a 48-unit grid with whole-pixel rectangles, so every rule lands on a pixel row at 48 px and at 96 px (2x); at 64 px it is slightly soft by design. Column rules and the double rule are heavier so they survive, and two entry hairlines are kept so the band reads as the top row of a ruled grid, not a crossbar. Created by Dr Ziyaad Moolla. Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.</desc>
+  <metadata>Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved. Proprietary. steward-provenance:dzm-2026</metadata>
+  <rect class="f-tile" width="48" height="48" rx="9"/>
+  <rect class="f-mark" x="8" y="9" width="32" height="6"/>
+  <rect class="f-hair" x="8" y="21" width="32" height="1"/>
+  <rect class="f-hair" x="8" y="26" width="32" height="1"/>
+  <rect class="f-mark" x="18" y="17" width="2" height="23"/>
+  <rect class="f-mark" x="29" y="17" width="2" height="23"/>
+  <rect class="f-mark" x="33" y="29" width="7" height="3"/>
+  <rect class="f-mark" x="33" y="34" width="7" height="3"/>
+</svg>

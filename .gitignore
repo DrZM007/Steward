@@ -11,3 +11,10 @@ scripts/keepalive.log
 .branches
 .temp
 supabase/.temp/
+
+# Impeccable's working state (decision logs, build state, review renders, the
+# per-machine config) stays local. The surface brief holds the brand's
+# direction contract, which reviewers need, so it is kept.
+.impeccable/*
+!.impeccable/surfaces/
+!.impeccable/design.json

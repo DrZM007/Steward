@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <title>ZM authorship seal</title>
+  <desc>Master source. The single human signature on official output: a ZM monogram in a double ring over a small double rule, cut square like the wordmark. Separate from the Steward logo, which carries no name. Created by Dr Ziyaad Moolla. Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.</desc>
+  <metadata>Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved. Proprietary. steward-provenance:dzm-2026</metadata>
+  <circle class="s-text" fill="none" stroke-width="4" cx="60" cy="60" r="56"/>
+  <circle class="s-text" fill="none" stroke-width="1.5" cx="60" cy="60" r="48"/>
+  <defs><clipPath id="steward-seal-zm"><rect x="20" y="31" width="80" height="40"/></clipPath></defs>
+  <path class="s-text" fill="none" stroke-width="6" stroke-linecap="butt" stroke-linejoin="miter" clip-path="url(#steward-seal-zm)" d="M28 34H53L31 68H56M64 74V28L76.5 54L89 28V74"/>
+  <rect class="f-text" x="38" y="78" width="44" height="3.5"/>
+  <rect class="f-text" x="38" y="85" width="44" height="3.5"/>
+</svg>

@@ -1,0 +1,158 @@
+{
+  "$comment": "Steward brand manifest. Created by Dr Ziyaad Moolla. Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved. Every brand asset is listed here by logical id. Consumers reference ids (resolved through dist/outputs.json), never file paths. An asset is either a master (src) or a composition (canvas + parts, built from other ids), so replacing a master re-flows everything composed from it. publish:false marks parts that exist only to be composed. See brand/README.md.",
+  "version": 1,
+  "assets": [
+    {
+      "id": "symbol.full", "purpose": "symbol",
+      "title": "Steward symbol", "description": "The Steward ledger card symbol.",
+      "src": "src/symbol-full.svg", "themes": ["light", "dark"], "png": [128, 192, 512]
+    },
+    {
+      "id": "symbol.mid", "purpose": "symbol",
+      "title": "Steward symbol, mid sizes", "description": "The Steward symbol drawn for 48 to 96 px.",
+      "src": "src/symbol-mid.svg", "themes": ["light", "dark"], "png": [48, 64, 96]
+    },
+    {
+      "id": "symbol.micro", "purpose": "favicon",
+      "title": "Steward symbol, favicon sizes", "description": "The Steward symbol drawn on the 16 px grid; also the SVG favicon.",
+      "src": "src/symbol-micro.svg", "themes": ["light", "dark"], "png": [16, 32]
+    },
+    {
+      "id": "wordmark", "purpose": "wordmark",
+      "title": "Steward wordmark", "description": "The Steward wordmark, hand-built paths.",
+      "src": "src/wordmark.svg", "themes": ["light", "dark"]
+    },
+    {
+      "id": "rule.double", "purpose": "part", "publish": false,
+      "title": "Double rule", "description": "The closing double rule, a part for compositions.",
+      "src": "src/double-rule.svg", "themes": ["light", "dark"]
+    },
+    {
+      "id": "divider", "purpose": "part", "publish": false,
+      "title": "Lockup divider", "description": "Divider between the Steward lockup and a customer logo.",
+      "src": "src/divider.svg", "themes": ["light", "dark"]
+    },
+    {
+      "id": "placeholder.customer", "purpose": "placeholder", "publish": false,
+      "title": "Customer logo slot (placeholder)", "description": "Placeholder for a customer organisation's own logo.",
+      "src": "src/customer-slot-placeholder.svg", "themes": ["light", "dark"]
+    },
+    {
+      "id": "seal.zm", "purpose": "authorship-seal",
+      "title": "ZM authorship seal", "description": "The ZM monogram seal for official output and the about line.",
+      "src": "src/zm-seal.svg", "themes": ["light", "dark"], "png": [256]
+    },
+    {
+      "id": "logo.horizontal", "purpose": "lockup",
+      "title": "Steward logo, horizontal", "description": "Symbol and wordmark side by side; the wordmark's baseline sits on the symbol's closing double rule.",
+      "canvas": { "width": 534, "height": 120 },
+      "parts": [
+        { "ref": "symbol.full", "x": 0, "y": 0, "w": 120, "h": 120 },
+        { "ref": "wordmark", "x": 148, "y": 15.6, "w": 386, "h": 72 }
+      ],
+      "themes": ["light", "dark"], "png": [[1068, 240]]
+    },
+    {
+      "id": "logo.stacked", "purpose": "lockup",
+      "title": "Steward logo, stacked", "description": "Symbol above the wordmark.",
+      "canvas": { "width": 386, "height": 216 },
+      "parts": [
+        { "ref": "symbol.full", "x": 133, "y": 0, "w": 120, "h": 120 },
+        { "ref": "wordmark", "x": 0, "y": 144, "w": 386, "h": 72 }
+      ],
+      "themes": ["light", "dark"]
+    },
+    {
+      "id": "logo.wordmark", "purpose": "lockup",
+      "title": "Steward wordmark with closing rule", "description": "The wordmark alone, carrying the double rule so the signature survives without the symbol.",
+      "canvas": { "width": 386, "height": 100 },
+      "parts": [
+        { "ref": "wordmark", "x": 0, "y": 0, "w": 386, "h": 72 },
+        { "ref": "rule.double", "x": 0, "y": 84, "w": 386, "h": 15, "stretch": true }
+      ],
+      "themes": ["light", "dark"]
+    },
+    {
+      "id": "logo.with-customer", "purpose": "lockup",
+      "title": "Steward logo with customer slot", "description": "The horizontal lockup beside a customer organisation's logo slot.",
+      "canvas": { "width": 900, "height": 120 },
+      "parts": [
+        { "ref": "logo.horizontal", "x": 0, "y": 0, "w": 534, "h": 120 },
+        { "ref": "divider", "x": 564, "y": 0, "w": 4, "h": 120 },
+        { "ref": "placeholder.customer", "x": 566, "y": 0, "w": 334, "h": 120 }
+      ],
+      "themes": ["light", "dark"]
+    },
+    {
+      "id": "icon.mask", "purpose": "icon",
+      "title": "Steward mask icon", "description": "Monochrome silhouette for pinned tabs.",
+      "src": "src/mask-icon.svg", "themes": ["mono"]
+    },
+    {
+      "id": "icon.apple-touch", "purpose": "icon",
+      "title": "Steward Apple touch icon", "description": "Full-bleed square; the platform applies its own mask.",
+      "canvas": { "width": 180, "height": 180, "fill": "tile" },
+      "parts": [{ "ref": "symbol.full", "x": 0, "y": 0, "w": 180, "h": 180 }],
+      "themes": ["light"], "png": [180]
+    },
+    {
+      "id": "icon.maskable", "purpose": "icon",
+      "title": "Steward maskable app icon", "description": "Full-bleed square with the symbol inside the 80% safe zone.",
+      "canvas": { "width": 512, "height": 512, "fill": "tile" },
+      "parts": [{ "ref": "symbol.full", "x": 56.32, "y": 56.32, "w": 399.36, "h": 399.36 }],
+      "themes": ["light"], "png": [512]
+    },
+    {
+      "id": "empty.no-stock", "purpose": "image",
+      "title": "No stock here yet", "description": "Empty state: no stock at this location.",
+      "src": "src/empty-no-stock.svg", "themes": ["light", "dark"]
+    },
+    {
+      "id": "empty.no-movements", "purpose": "image",
+      "title": "No movements yet", "description": "Empty state: no movements recorded yet.",
+      "src": "src/empty-no-movements.svg", "themes": ["light", "dark"]
+    },
+    {
+      "id": "empty.nothing-expiring", "purpose": "image",
+      "title": "Nothing expiring", "description": "Empty state: no batches near expiry.",
+      "src": "src/empty-nothing-expiring.svg", "themes": ["light", "dark"]
+    },
+    {
+      "id": "empty.refused", "purpose": "image",
+      "title": "Refused, with the way forward", "description": "A refused action shown with where the stock goes instead.",
+      "src": "src/empty-refused.svg", "themes": ["light", "dark"]
+    },
+    {
+      "id": "og.base", "purpose": "part", "publish": false,
+      "title": "Social card base", "description": "The ruled ground of the social card.",
+      "src": "src/og-card-base.svg", "themes": ["light"]
+    },
+    {
+      "id": "og.card", "purpose": "image",
+      "title": "Steward social card", "description": "Social sharing card, 1200 x 630.",
+      "canvas": { "width": 1200, "height": 630 },
+      "parts": [
+        { "ref": "og.base", "x": 0, "y": 0, "w": 1200, "h": 630 },
+        { "ref": "wordmark", "x": 96, "y": 360, "w": 579, "h": 108, "roleMap": { "text": "mark" } }
+      ],
+      "themes": ["light"], "png": [[1200, 630]]
+    },
+    {
+      "id": "pdf.header", "purpose": "print",
+      "title": "Steward PDF header", "description": "A4-width header band for official PDFs: lockup, customer logo slot, ZM seal, closing double rule.",
+      "canvas": { "width": 2100, "height": 300, "fill": "print" },
+      "parts": [
+        { "ref": "logo.horizontal", "x": 150, "y": 90, "w": 534, "h": 120 },
+        { "ref": "placeholder.customer", "x": 1470, "y": 90, "w": 334, "h": 120 },
+        { "ref": "seal.zm", "x": 1840, "y": 95, "w": 110, "h": 110 },
+        { "ref": "rule.double", "x": 150, "y": 246, "w": 1800, "h": 24, "stretch": true, "roleMap": { "text": "line" } }
+      ],
+      "themes": ["light"], "png": [[2480, 354]]
+    },
+    {
+      "id": "pattern.ledger", "purpose": "image",
+      "title": "Ledger ruling tile", "description": "Repeating background tile of ledger ruling.",
+      "src": "src/ledger-tile.svg", "themes": ["light", "dark"]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Steward symbol, full tier (128 px and above)</title>
+  <desc>Master source. The ledger card: header band, In / Out / Balance columns, entry hairlines, and the double rule closing the Balance column. The parts never touch: a 2 u gap under the header band and between the column rule and the double rule, so the mark reads as a ruled card, never as letters. Geometry on a 64-unit grid (1 u = 8 px here): rules 1 u, double-rule bars 2 u with a 2 u gap. Created by Dr Ziyaad Moolla. Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved.</desc>
+  <metadata>Copyright (c) 2026 Dr Ziyaad Moolla. All rights reserved. Proprietary. steward-provenance:dzm-2026</metadata>
+  <rect class="f-tile" width="512" height="512" rx="96"/>
+  <rect class="f-mark" x="88" y="96" width="336" height="56"/>
+  <path class="s-hair" fill="none" stroke-width="8" d="M88 220H424M88 284H424"/>
+  <path class="s-mark" fill="none" stroke-width="8" d="M200 168V424M312 168V424"/>
+  <rect class="f-mark" x="332" y="324" width="92" height="16"/>
+  <rect class="f-mark" x="332" y="356" width="92" height="16"/>
+</svg>
