@@ -53,7 +53,7 @@ because retrofitting tenant isolation into a live system is the migration nobody
 In development; there is no user interface yet. The database is built and verified: the
 foundation (organisations, permissions, locations, audit, the platform owner tier) and the
 inventory core's items, batches, serials, units of measure, holdings, movement ledger, FEFO
-selection and keyset pagination. There are 49 migrations and 325 tests. Transfers, the
+selection and keyset pagination. There are 50 migrations and 344 tests. Transfers, the
 collaboration stage (requests, approvals, notifications) and the interface are still to come.
 A starter brand identity is in `brand/`.
 

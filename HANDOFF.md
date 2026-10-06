@@ -7,7 +7,127 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-06 11:30 SAST — D3 closed, D6 built, brand pack, name search
+## START HERE — 2026-10-06 12:45 SAST — D8 grant gate and C4 conversion anchor
+
+Session: the same Claude Code session as the entry below, continued after the documentation
+pass on "keep going". Read this entry, then the 11:30 entry below for everything before it.
+
+### 1. Where things stand
+
+Both remaining round-two conformance items are closed, each in its own way. D8's gate is
+built; its deletion half is deliberately not done, by the author's decision. C4 is built.
+The next database work is the D2 index-selection measurement, then Task 6 (transfers). The
+author still owes the database cleanup: 373 MB of 500 MB, 358 MB reclaimable, unchanged at
+12:40 today.
+
+Verified 2026-10-06 12:40 SAST:
+
+- **50 migrations** live, 50 files.
+- **344 tests across 27 files, all passing**, run as three foreground chunks: structural +
+  foundation 128 (10 files), inventory first half 102 (9), inventory second half 114 (8). The
+  rise from 325 is 12 brand tripwires, 1 authorship test (scripts/), 1 D8 gate and 5 C4 tests.
+- Branch `master`; this entry's commits are pushed (author: "push when green"). Check with
+  `git status -sb`.
+
+### 2. What was done, in order
+
+1. Investigated D8 and C4 against the live catalogue. The grant ceremony is 576 grant/revoke
+   statements, about 950 lines with continuations. All 23 client functions in `public` were
+   already executable by `authenticated`; the only `public` function that is not is
+   `rls_auto_enable()`, Supabase's event trigger. `convert_quantity` has no SQL callers.
+2. Wrote the plan, `docs/superpowers/plans/2026-10-06-d8-c4-grant-gate-and-conversion-anchor.md`.
+   Approved through three separate questions.
+3. **D8 gate** in `tests/structural/invariants.test.ts`: "grants authenticated execute on every
+   client function". One query text drives the check, a coverage floor (at least 20) and a
+   negative control (an ungranted throwaway `public` function, which must be flagged). Passed
+   first time. Committed alone as `41835f8`.
+4. **C4 tests** in `tests/inventory/units-of-measure.test.ts`, five of them. Four failed against
+   the old code as predicted (the five-argument form did not exist); "keeps the target-unit
+   check when no item is given" passed.
+5. **C4 migration** `20261006090000_c4_conversion_anchored_to_item_base.sql`, applied with
+   `db push`. The units file then passed 14/14. Updated the cross-tenant waiver comment in
+   `invariants.test.ts` to cite the new cross-org item test, because a waiver must name the test
+   that exercises its exact case.
+6. Full suite, docs, memory, push.
+
+Failures this round: a Bash heredoc containing test code failed to parse, so nothing ran and the
+same text was applied with a direct edit instead. Otherwise none.
+
+### 3. Decisions, each with its reason
+
+- **D8: build the gate, do not delete the ceremony.** The author chose this on my
+  recommendation. Deleting it means editing applied migrations, which changes what
+  `steward-prod` will be built from, and that cannot be test-replayed here (no Docker, no free
+  project slot). It has no runtime benefit. The deletion belongs to a verified migration squash
+  after the Pro upgrade. Going forward, each migration grants only what it creates and always
+  restates `revoke ... from public, anon`.
+- **The gate's scope is `public` only.** My decision. `steward_private` helpers executable by
+  `authenticated` were argued one by one on 2026-08-20, and the Data API does not expose that
+  schema.
+- **C4: `p_item_id` is appended last, by dropping and recreating the function.** My decision.
+  Every existing positional call keeps its meaning. A defaulted second overload would have made
+  3- and 4-argument calls ambiguous ("function is not unique").
+- **C4 with an item:** the item must be the caller's (42704), checked before anything else,
+  including the identity shortcut. The whole-number rule applies only when the target is the
+  item's base unit and that base is discrete. **Without an item:** unchanged, with the
+  limitation written into the function comment.
+- **Push when green.** The author's answer.
+
+### 4. Options considered and rejected
+
+- Deleting the ceremony now (§3).
+- `create or replace` with a new defaulted parameter: it creates ambiguous overloads.
+- Extending the D8 gate to `steward_private`: it would re-litigate settled, argued exceptions.
+
+### 5. Minor details
+
+- The D8 gate excludes extension-owned functions (`pg_depend.deptype = 'e'`) and functions
+  returning `trigger` or `event_trigger`.
+- The C4 test fixtures use packs of 2 vials (vial to pack, factor 0.5) for display, and a box
+  yielding 2.5 vials (box to vial, factor 2.5) for entry. Conversions are one-directional rows,
+  back-dated a minute because `now()` inside a transaction is the transaction's start.
+- The D2 gate's negative control runs a copy of its gate query rather than the same string.
+  That is a small drift risk, noted and not changed. The D8 gate does it properly.
+
+### 6. The author's words that matter
+
+"keep going"; and the three answers: plan approved, skip the deletion, push when green.
+
+### 7. Open questions and decisions awaiting the author
+
+Unchanged from the entry below: VACUUM FULL (pressing), the product name, the keepalive's first
+run, the duplicate Observation 82, plus the §10 standing items.
+
+### 8. Next steps, in order
+
+1. The author's VACUUM FULL, if not yet run.
+2. **The D2 index-selection measurement:** at volume, which index does the item-filtered
+   `list_stock_movements` query choose, and is `stock_movements_item_time_idx` dead weight on
+   the hottest write table? Seed with `scripts/measure-fefo.cjs`'s technique, and vacuum after.
+   Plan first.
+3. Task 6 (transfers), then Task 7, then the Task 8 adversarial pass.
+
+### 9. Do-not-touch list
+
+Unchanged. Add: never edit applied migrations to tidy them, and never call `convert_quantity`
+with an item from another organisation expecting the old behaviour.
+
+### 10. Files created or edited
+
+`supabase/migrations/20261006090000_c4_conversion_anchored_to_item_base.sql` (new);
+`tests/structural/invariants.test.ts` (D8 gate, waiver comment);
+`tests/inventory/units-of-measure.test.ts` (C4 tests);
+`docs/superpowers/plans/2026-10-06-d8-c4-grant-gate-and-conversion-anchor.md` (new, now done);
+`docs/superpowers/plans/2026-08-20-review-round-two-remediation.md` (D8/C4 status notes);
+`README.md` (counts); this file.
+
+### 11. Memory and docs updated
+
+`steward-project.md` (counts, D8/C4 done, next work). Docs as in §10.
+
+---
+
+## 2026-10-06 11:30 SAST — D3 closed, D6 built, brand pack, name search
 
 Session: one Claude Code session in the Code tab, run 2026-10-01 to 2026-10-06 with two pauses
 ("pause" / "resume"), opened with "continue working on steward-dev project". The previous
@@ -332,14 +452,18 @@ remediation itself and found seven more confirmed defects — **five of them int
 round-one fixes**. All closed. Then **D2, keyset pagination**, which also closed the
 direct-read door on the three unbounded-growth tables. Then **D4** (2026-09-15), the
 site-lookup equality rewrite. Then **D6** (2026-10-01), the bounded FEFO selection:
-1–2 s down to 2–3 ms at 300k batches, refusing rather than clamping. **49 migrations**,
-**26 test files, 325 tests**, all passing 2026-10-01.
+1–2 s down to 2–3 ms at 300k batches, refusing rather than clamping. Then **D8's grant gate and C4's
+conversion anchor** (2026-10-06). **50 migrations**, **27 test files, 344 tests**, all passing
+2026-10-06.
 
 Remaining in the core plan: Task 6 (transfers), Task 7 (structural gates extended), Task 8
 (adversarial pass). **D3 closed, not built** (2026-10-01): measured at 1–5 statements
 saved per movement, not worth rewriting the helper signatures — see §8 of
 `docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`. **D6 done**
-(`docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`). **D8 and C4 are next.**
+(`docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`). **D8 gate and C4 done**
+(`docs/superpowers/plans/2026-10-06-d8-c4-grant-gate-and-conversion-anchor.md`); D8's
+ceremony deletion is deliberately deferred to a verified squash after the Pro upgrade. **The
+D2 index-selection measurement is next.**
 
 **→ For the next session, read the START HERE entry at the top of this file first.** Then
 [`docs/superpowers/SESSION-HANDOFF-2026-09-08.md`](docs/superpowers/SESSION-HANDOFF-2026-09-08.md)
@@ -598,8 +722,9 @@ future non-bypassing role.
 - Repo linked to `steward-dev` (link state is gitignored — it is per-developer).
 - `.env` working, verified by live connection.
 - **Foundation Tasks 0–7, inventory core Tasks 1–5, and two complete review-remediation
-  rounds, then D2 pagination, D4, and D6.** 49 migrations applied, 325 tests across 26
-  files, all passing 2026-10-01. The migration count was verified against the live
+  rounds, then D2 pagination, D4, D6, the D8 gate and C4.** 50 migrations applied (live and
+  folder agree, 2026-10-06), 344 tests across 27 files, all passing 2026-10-06. The migration
+  count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
   2026-10-01 before D6, which applied two more.
   Earlier revisions of this file said 43 and then 45. Each was right or wrong at its date —
@@ -623,10 +748,9 @@ one of the reasons Pro is a go-live prerequisite. The keepalive task (§4) is th
 if it ever stops firing, `scripts/keepalive.log` stops growing — check that first.
 
 **Not done:**
-- **Conformance items still open after round two**: D8 (grant ceremony removal) and C4
-  (conversion discreteness anchor). D2, D4 and D6 are done and D3 was closed after measurement
-  (2026-09-07 to 2026-10-01). The D2 index-selection measurement is also still open. Detail in
-  `docs/superpowers/SESSION-HANDOFF-2026-08-20.md` §6.
+- **Round-two items:** all closed as of 2026-10-06. D2, D4, D6, the D8 gate and C4 are
+  done; D3 was closed after measurement; D8's ceremony deletion is deferred to a verified
+  migration squash after the Pro upgrade. Still open: the D2 index-selection measurement.
 - **Inventory core Tasks 6–8: transfers, extended structural gates, the adversarial pass.**
 - Task checkboxes in the plan files are still unchecked. Reconcile or ignore — the tests
   passing is the real record.
@@ -641,7 +765,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **325 tests across 26 files, roughly 16 minutes**:
+**Test suite:** `npm test` → `vitest run`. **344 tests across 27 files, roughly 17 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -916,12 +1040,14 @@ reasoning behind the remaining items.
 **Recommended next, in this order** (revised 2026-10-06; D2 done 2026-09-07, D4 done
 2026-09-15, D6 done 2026-10-01, D3 closed 2026-10-01):
 
-1. **D8, C4** — the remaining conformance items, both small. Plan first.
-2. **The D2 index-selection measurement** — `scripts/measure-fefo.cjs` shows how to seed
-   volume in a rolled-back transaction, and now cleans up after itself.
-3. **Then Task 6 (transfers)**, which the original inventory core plan left open.
+1. **The D2 index-selection measurement** (D8 gate and C4 done 2026-10-06). Plan first.
+   `scripts/measure-fefo.cjs` shows how to seed volume in a rolled-back transaction, and
+   cleans up after itself.
+2. **Then Task 6 (transfers)**, which the original inventory core plan left open.
    `stock_movements.operation_id` was built with transfers in mind and will tie a dispatch
    to its receipt.
+3. **Reserved: D8's ceremony deletion**, only as part of a verified migration squash once the
+   Pro upgrade allows a fresh replay.
 
 **Brand starter pack (2026-10-02).** `brand/` holds the Ledger Card identity: symbol in
 three drawn tiers, hand-built wordmark, lockups, ZM authorship seal, icon set, four empty

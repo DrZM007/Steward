@@ -265,6 +265,8 @@ lookup, already available from the item join.
 
 ### C4. `convert_quantity` — discreteness anchored to the wrong side (W1)
 
+> **Status 2026-10-06:** done, migration `20261006090000`, optional `p_item_id` appended last.
+
 The check is on `p_to_unit_id`; spec 6.3 ties the rule to the *base* unit. The function has
 no item and cannot know which side is base. **Fix:** take an optional `p_item_id`; when
 supplied, apply the rule to that item's base unit. When absent, keep current behaviour and
@@ -358,6 +360,12 @@ including the in-transit permission reasoning that a maintainer would "fix" back
   than in inline `--` comments that die with each rewrite.
 
 ### D8. Delete ~950 lines of grant ceremony (F7)
+
+> **Status 2026-10-06:** the gate is built (`tests/structural/invariants.test.ts`, "grants
+> authenticated execute on every client function"). The deletion is deliberately NOT done, by
+> the author's decision: it edits applied migrations that `steward-prod` will be built from,
+> and cannot be test-replayed until the Pro upgrade allows a fresh project. See
+> `docs/superpowers/plans/2026-10-06-d8-c4-grant-gate-and-conversion-anchor.md`.
 
 Proven: the blanket revoke targets `public, anon` and does **not** strip `authenticated`.
 Only *newly created* functions need an explicit grant. **Fix:** each migration grants only

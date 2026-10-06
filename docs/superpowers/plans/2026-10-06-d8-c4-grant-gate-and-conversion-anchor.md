@@ -3,7 +3,8 @@
 **Created by Dr Ziyaad Moolla.** Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
-**Status:** plan, awaiting approval. Nothing implemented.
+**Status:** **done** 2026-10-06. Approved as written; the D8 deletion skipped by the author's
+decision. Gate `41835f8`; C4 migration `20261006090000`. Full suite 344/344 across 27 files.
 **Date:** 2026-10-06
 **Findings:** D8 (F7) and C4 (W1), the last two conformance items from the round-two review
 (`docs/superpowers/plans/2026-08-20-review-round-two-remediation.md`).
