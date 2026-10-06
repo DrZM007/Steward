@@ -5,6 +5,326 @@ Proprietary — see [LICENSE](LICENSE) and [AUTHORSHIP.md](AUTHORSHIP.md). Autho
 notices throughout this repository are integral to the work and must not be removed;
 `tests/structural/authorship.test.ts` enforces this.
 
+---
+
+## START HERE — 2026-10-06 11:30 SAST — D3 closed, D6 built, brand pack, name search
+
+Session: one Claude Code session in the Code tab, run 2026-10-01 to 2026-10-06 with two pauses
+("pause" / "resume"), opened with "continue working on steward-dev project". The previous
+narrative record is `docs/superpowers/SESSION-HANDOFF-2026-09-08.md`, with
+`SESSION-HANDOFF-2026-08-20.md` behind it. Both remain valid history. This entry supersedes
+their "where things stand" sections. From this entry on, the running record lives here, in
+dated entries at the top of this file, rather than in separate session files.
+
+### 1. Where things stand
+
+The database work is up to date through D6, and a starter brand identity exists in `brand/`.
+The product name has been screened for conflicts and found high-risk for commercial use; that
+decision belongs to the author. The next database item is D8, which needs a plan first. One
+housekeeping action is owed by the author, and it is now pressing: the development database
+is at 373 MB of the free tier's 500 MB, and 358 MB of that is empty space left by this
+session's measurement runs.
+
+Exact state, verified 2026-10-06 11:22 SAST unless marked otherwise:
+
+- Branch `master`. Before this entry's commit, HEAD was `e9d0cec` and local was one commit
+  ahead of `origin/master`. This entry's commit and that one are pushed together. Check with
+  `git status -sb`.
+- `steward-dev` is up. **49 migrations** in the live `schema_migrations`, 49 files in the
+  folder.
+- Tests: the structural suite was re-run 2026-10-06, 54 of 54 passing across 5 files. The
+  full suite, **325 tests across 26 files**, was last run 2026-10-01 after D6 and passed. It
+  ran as three foreground chunks (structural + foundation 114, inventory first half 102,
+  second half 109), because reading a background run's log was blocked that day. No SQL has
+  changed since, so it was not re-run.
+- **Database size 373 MB of 500 MB.** `public.batches` holds 210 MB and
+  `public.stock_holdings` 148 MB, with zero live rows in either. That is bloat from the D6
+  volume measurements. A plain VACUUM cleared the dead tuples on 2026-10-01 but does not
+  return space. `VACUUM FULL public.batches, public.stock_holdings` does; the session's safety
+  layer blocked it as "modify shared resources", so it is the author's to run.
+- Keepalive: Windows scheduled task **`Steward keepalive`** registered 2026-10-01, every 3
+  days at 09:00, catch-up if missed, running `scripts/keepalive.cjs`. **Its first run was not
+  verified**: the safety layer blocked the status check and the log read as "unauthorised
+  persistence". The database being up on 2026-10-06, after a five-day gap, suggests it ran
+  but does not prove it.
+- Brand pack built, reviewed, documented and pushed (`3b23f30`). `brand/dist/` is current
+  with `brand/src/` (the freshness tripwire passes).
+- Nothing is running. The impeccable decision-page server from 2026-10-01 was left running
+  and ends at reboot; it holds nothing.
+
+### 2. What this session did, in order
+
+1. **Resumed and found the handoffs had drifted.** HANDOFF.md said 45 migrations and 319
+   tests; the database said 47, and the D4 commit (2026-09-15) said 321. D4 had been committed
+   without the documents being updated. The D3/D4 plan still read "awaiting approval, nothing
+   implemented". Two commits (`dd49dfe`, `ca16a17`) were unpushed, and `scripts/keepalive.cjs`
+   was untracked and scheduled by nothing (it had been run by hand twice).
+2. **Housekeeping (`1465295`).** Committed the keepalive script and gitignored its log.
+   Registered the scheduled task above.
+3. **D3 baseline (`c0aecfb`).** Wrote `scripts/measure-movement-statements.cjs`. The plan's own
+   method would have been blind, because `pg_stat_statements.track` is `top` on this project,
+   so the script sets `track = 'all'` locally and diffs counters, never resetting them.
+   Controls: an idle pair of snapshots must diff to zero, and the ledger INSERT must appear in
+   every measured call. Result: 30, 42, 44 and 44 statements for four movement shapes. D3 as
+   planned would remove 1–5 of them (3–11%). The largest repeated cost is `current_org_id()`,
+   5–12 calls per movement, mostly from inside `has_permission`. Recorded in §8 of
+   `docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`.
+4. **D3 closed by the author (`5457a33`) and five commits pushed** (`f07ffc6..5457a33`).
+5. **D6 planned** (`docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`) and approved. The
+   review's one-line fix, `fetch first 200 rows`, was shown to be unsafe on its own: it would
+   silently issue less stock than requested, because `issue_stock_fefo` never checks that the
+   legs add up.
+6. **D6 measured at volume** with `scripts/measure-fefo.cjs` (300k batches seeded in a
+   transaction that always rolls back). Before: 1.0–2.1 s warm. The measurement found two
+   things the review missed: the availability sum cost about 40% of every call, and neither
+   query constrained the batches side, so the planner read and sorted every batch in the
+   database.
+7. **D6 built test-first.** Four tests in `tests/inventory/fefo.test.ts`, two of which failed
+   against the old code as predicted. Then migrations `20261001090000` (bounded,
+   refuse-not-clamp function) and `20261001091000` (FEFO-order index), applied with `db push`.
+   After: **1.9–2.8 ms** warm. Full suite 325/325. Committed as `0b5f48f`, `03a1627` and
+   `3ce2f6e`, and pushed.
+8. **The measurement-bloat incident.** The fifth 300k run stalled and hit its own timeout;
+   the killed client left its query running server-side. The tables were 206 MB and 166 MB
+   with stale statistics. Terminated the orphan, ran a plain VACUUM, and made the script vacuum
+   after its own rollback. VACUUM FULL was blocked (see §1).
+9. **Brand pack.** The author asked for a logo, icons and images that are easily replaceable,
+   with authorship marks and tripwires, and asked that impeccable lead visual work. Impeccable's
+   init produced `PRODUCT.md` from three product-truth answers. Its direction round put the
+   choice on a decision page, and the author chose to fuse the two lead options. The plan
+   (`docs/superpowers/plans/2026-10-01-brand-starter-pack.md`) was approved and then built:
+   15 masters, a manifest, tokens, a build script, the Edge rasteriser, a contact-sheet
+   script and a tripwire test. My own look at the contact sheet caught the symbol reading as
+   "TE". Impeccable's finish review ran two rounds: seven findings, then three regressions from
+   my fixes, all resolved. Its documenter wrote `DESIGN.md`. Committed as `d97ccc1`, `79f7cf2`,
+   `286658c` and `3b23f30`, and pushed.
+10. **Name knockout search (2026-10-02, `e9d0cec`).** Covered TMview (848 "steward" marks in
+    classes 9/35/42), the WIPO Global Brand Database coverage list, and a delegated market
+    screen whose headline result I verified directly. The record is
+    `docs/superpowers/specs/2026-10-02-name-conflict-knockout.md`.
+11. **2026-10-06: this documentation pass and the push.**
+
+Things that failed along the way, recorded so they are not repeated:
+
+- A stray `cat > file` with no input hung a command for two minutes.
+- `g * 7919` overflowed `integer` at 300k seeds; it needed `g::bigint`.
+- Headless Edge failed silently four different ways before the build was reliable (see §5).
+  I guessed at causes one at a time (an 8.3 short path, the sandbox) before comparing two
+  launch methods, which is what isolated the real one.
+- A patch written through a Node heredoc turned `\b` into a backspace byte, so the PNG-title
+  fix did not take. It was caught because the tripwire was widened and shown failing on the
+  stale files.
+- I took one unqualified "yes go ahead" as covering three separate decisions, including the
+  scheduled task. The safety layer disagreed. Approval questions are now asked one per action.
+
+### 3. Decisions, each with its reason
+
+- **D3 closed, not built.** By the author, on my recommendation. D3 saves 1–5 indexed
+  in-server statements per movement, which is not a network cost, and building it means
+  rewriting the D7 helper signatures on the resource-before-grant path. Rules out the D3
+  collapse unless a populated measurement later shows the movement path is server-bound. If
+  it does, the first lever is evaluating `current_org_id()` once inside `has_permission`.
+- **D6 refuses rather than clamps.** My decision, from the code. `issue_stock_fefo` issues
+  whatever legs it is handed without checking their total, so a clamped allocation would issue
+  less than asked and report success. A shortfall now raises one of two 22023 errors:
+  insufficient stock (checked first, the existing message) or the bound.
+- **The bound is a literal 200.** The author asked "if we choose 200 can we change at a later
+  date?"; the answer was yes, so the constant stands. It is a literal on purpose: a plpgsql
+  variable in `LIMIT` becomes a parameter that a generic plan cannot see, which can bring the
+  full sort back. It matches the D2 page ceiling. A per-organisation column is an additive
+  change later, since no caller passes or stores the bound.
+- **The FEFO-order index is its own migration.** From the plan, so it can be reverted alone.
+  The measurement required it: 2–7 ms with it, against 2–237 ms walking the old
+  `(org_id, expiry_date)` index.
+- **Push when green, for D6 and for the brand pack.** The author's answer to a separate
+  question each time. Pushing is still not automatic for other work: ask.
+- **The keepalive becomes a scheduled task.** My reading of "yes go ahead". Reason: the free
+  tier pauses after about a week idle, and a pause looks like a credentials failure. Delete the
+  task and the script on the Pro upgrade.
+- **Impeccable leads all Steward visual work.** The author's words: "have impeccable help with
+  any visual related things". I have taken this as Steward-scoped, and it is recorded so in
+  memory.
+- **The brand is industry-neutral, standalone with a customer-logo slot, and carries authorship
+  discreetly.** The author's answers to impeccable's init questions. These rule out clinical
+  imagery, sitting under a host brand, and a name on the logo itself.
+- **Direction: the Ledger Card.** The author's words: "mix of the best features of both those
+  options", meaning the Balanced Ledger (the roll) and the Stock Card (impeccable's pick).
+  Kept: the In/Out/Balance card and initials-box idea, the green ledger ruling, and the closing
+  double rule. Dropped: the Stock Card's buff paper and red rule, because warm buff is the
+  default look and red belongs to refusal states.
+- **The wordmark is hand-built paths.** The author's choice. There is no font licence and
+  nothing to download. The risk was letterform quality, which the reviewers then checked.
+- **The build is code-led.** A machine fact, not a preference: there is no image generator
+  here. It is recorded in the gitignored `.impeccable/config.local.json`.
+- **Lockups, icons, the social card and the PDF header are composed at build time from masters,
+  and colour lives only in `tokens.json`.** My decision, for replaceability: replacing
+  `symbol-full.svg` or `wordmark.svg` re-flows every composition, and consumers use logical
+  ids through `dist/outputs.json`.
+- **Type is square-cut.** The finish reviewer's material finding: round caps beside a ruled
+  card were two geometries in one lockup, and rounded monoline was the category default.
+- **Small tiers:** the mid tier sits on a 48-unit whole-pixel grid (crisp at 48 and 96, soft
+  at 64 by design); the micro tier has no stem, because any stem under the band reads as a T.
+  From reviewer findings and pixel checks.
+- **Contrast.** The dark tile is `#35775B` (3.21:1 on the dark ground) and dark hairlines are
+  `#A9CBB3` (3.01:1 on the tile), both from reviewer findings. `deep.dark` was retuned so it
+  does not merge with the new tile.
+- **`.impeccable/` stays local except `surfaces/` and `design.json`.** My decision. The
+  direction contract and the design sidecar are records reviewers need; decision logs, build
+  state, review renders and the per-machine config are not.
+- **The name is high-risk for commercial use.** A finding, not a decision. What to do about it
+  is the author's call (see §7).
+
+### 4. Options considered and rejected, with the reason
+
+- Building D3 as planned: the saving is too small for the signature churn.
+- Passing the organisation into helpers to save `current_org_id()` calls: it breaks the
+  standing rule that a security-definer function never takes the organisation as a parameter.
+- Caching the organisation in a session setting: a client could forge it, which would be a
+  cross-tenant leak.
+- `fetch first 200` on its own: silent short issues (§3).
+- A per-organisation bound column now: there is no setter yet, and it is additive later.
+- Resetting `pg_stat_statements`: it is cluster-wide and would wipe the dashboard's
+  statistics.
+- Comp-led brand build: impossible without image generation.
+- An open-licence font for the wordmark: it needs downloads and licence tracking, where
+  hand-built paths need neither.
+- Round-capped letterforms: rejected by the finish review (§3).
+- "BinWarden" and other suggested names: BinWarden brings back the enforcement tone the Warden
+  rename removed. Adding a descriptive word to "Steward" does not clear the Kenyan conflict.
+- Reusing one Edge profile across shots: it fails at random (§5).
+- Deleting the duplicate skill-observation entry: blocked as irreversible, so it was
+  cross-linked instead.
+
+### 5. Minor details
+
+- `pg_stat_statements` is `track = top` here. `postgres` may `set local
+  pg_stat_statements.track = 'all'`. Diff counters, keyed on `(userid, queryid)` with
+  `toplevel = false`.
+- **Seeded-volume measurement bloats the tables even though the transaction rolls back.** The
+  rows stay as dead tuples, and autovacuum had never run on those tables. `measure-fefo.cjs`
+  now runs `VACUUM (ANALYZE)` after its rollback. After any client-side timeout, check
+  `pg_stat_activity` for an orphaned server query.
+- **Headless Edge, the rasteriser** (`scripts/edge-shot.cjs`). It needs a fresh
+  `--user-data-dir` per shot: a shared profile is handed to a live child, which ignores
+  `--screenshot`. The launcher can exit before its child writes the file, so the script polls
+  for a complete PNG (one ending in IEND). The Bash tool's sandbox can stop Edge starting at
+  all, with exit 0 and no log, so build from PowerShell or an ordinary terminal. Temp cleanup
+  can hit EBUSY; it retries, then warns. A full build takes about 8 minutes because of the
+  fresh profiles. Edge 154 is at `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`
+  (override with `STEWARD_EDGE`).
+- Brand build version is `BUILD_VERSION = 2` in `scripts/brand-lib.cjs`. Bump it whenever the
+  output format changes, so the freshness tripwire forces a rebuild.
+- The provenance canary is `steward-provenance:dzm-2026`. Masters carry title, desc and
+  metadata by hand; outputs get them regenerated.
+- Source hashes normalise CRLF to LF, and `.gitattributes` pins brand SVG/JSON/CSS to LF and
+  PNGs to binary. Without both, a Windows checkout would fail freshness on a clean clone.
+- Colour roles are classes: `f-<role>` for fill and `s-<role>` for stroke, resolved per theme
+  from `tokens.json`. Literal colours in a replacement master also work but do not theme.
+- The customer-slot placeholder reads "LOGO" in hand-built paths. **It must never ship to a
+  customer.**
+- Impeccable updated itself mid-session (to 0.1.5); its scripts moved. The detector is now
+  `C:\Users\ziyaad.moolla\.claude\skills\impeccable\scripts\impeccable.cmd detect --json
+  <paths>`. Its zero on the brand files was checked with a planted positive control. The
+  direction seed was `bbef42b2`.
+- The UI face token is Fira Sans with tabular figures, from ui-ux-pro-max's "Dashboard Data"
+  pairing. No brand asset uses it.
+- TMview's single-page app sometimes shows a cached record after a hash-route change. A query
+  string such as `?r=1` forces a fresh load.
+
+### 6. The author's words that matter
+
+- "continue working on steward-dev project accessible through the github repo of the same
+  name". There is one repo, DrZM007/Steward; steward-dev is the Supabase project.
+- "yes go ahead", taken for the plan, the keepalive task and the push. Lesson: ask permission
+  questions one per action.
+- "push close d3ove to d6", meaning push, close D3, and move to D6.
+- "have impeccable help with any visual related things".
+- "also build a logo and icon and images pack related to project that we can use for now, make
+  it easily replaceable if we update those. dont forget authorship marks and tripwires etc".
+- "mix of the best features of both those options".
+- "if we choose 200 can we change at a later date?"
+- "check steward for conflicts", read as the trade mark check flagged the day before.
+- "push and update all documentation", which this entry answers.
+
+### 7. Open questions and decisions awaiting the author
+
+1. **Run `VACUUM FULL public.batches, public.stock_holdings`** on steward-dev. Owner: the
+   author. 358 MB is reclaimable, and the database is at 373 MB of a 500 MB cap; at the cap the
+   free tier goes read-only. Both tables have zero live rows, so the rewrite is instant.
+2. **The product name.** Keep "Steward" internally and decide before selling; commission an
+   attorney search (South Africa via CIPC, Kenya, the US, UK and EU, classes 9 and 42); or
+   start a rename shortlist. Owner: the author. Blocks commercial use only.
+3. **Confirm the keepalive's first run:** a 2026-10-01 `OK` line in `scripts/keepalive.log`.
+4. **Delete duplicate Observation 82** from the skill observation log if wanted; it is
+   cross-linked to 79.
+5. Carried forward: Pro upgrade timing and point-in-time recovery, retention periods, session
+   idle timeout, departmental requirements (§10).
+
+### 8. Next steps, in order
+
+1. If the author has not, run the VACUUM FULL above, then confirm the size with `select
+   pg_size_pretty(pg_database_size(current_database()))`.
+2. **D8: remove about 950 lines of grant ceremony**, and add a gate asserting that every
+   client-intended function is executable by `authenticated`. Plan first, per the standing
+   rule. Keep `revoke ... from public` (see `20260907130000`).
+3. **C4:** `convert_quantity` takes an optional `p_item_id`, so discreteness anchors to the
+   base unit (spec 6.3).
+4. The D2 index-selection measurement, using `measure-fefo.cjs`'s seeding technique. It must
+   vacuum after.
+5. Task 6 (transfers), then Task 7, then the Task 8 adversarial pass.
+
+### 9. Do-not-touch list
+
+- Authorship notices and their tripwires, `authorship.test.ts` (13) and `brand.test.ts` (12).
+  Weakening either is a licence breach (LICENSE §4).
+- No patient data, anywhere, including example content and imagery.
+- No Docker. Do not raise it.
+- Never pipe `npm test` through `tail`. Never reset `pg_stat_statements`. Never seed volume
+  without vacuuming after.
+- Never hand-edit `brand/dist/` or `brand/tokens.css`; rebuild instead. Never remove the canary.
+  Bump `BUILD_VERSION` on any output-format change.
+- Do not run `build-brand.cjs` from the Bash tool and trust a silent result; use PowerShell.
+- The D6 bound stays a literal (§3). Its ORDER BY and `batches_fefo_order_idx` column order must
+  stay in step.
+- "Steward" is not trademark-cleared. Do not use it commercially until §7.2 is settled.
+
+### 10. Files created or edited this session
+
+- Migrations: `supabase/migrations/20261001090000_d6_bound_fefo_selection.sql`,
+  `20261001091000_d6_fefo_order_index.sql`.
+- Tests: `tests/inventory/fefo.test.ts` (four D6 tests), `tests/structural/brand.test.ts` (new,
+  12), `tests/structural/authorship.test.ts` (now covers `scripts/*.cjs`, 13).
+- Scripts: `scripts/keepalive.cjs` (committed), `scripts/measure-movement-statements.cjs`,
+  `scripts/measure-fefo.cjs`, `scripts/brand-lib.cjs`, `scripts/build-brand.cjs`,
+  `scripts/edge-shot.cjs`, `scripts/brand-contact-sheet.cjs`.
+- Brand: `brand/` (README, manifest, tokens.json, generated tokens.css, `src/` with 15
+  masters, `dist/` with 33 SVG, 24 PNG and outputs.json).
+- Design records: `PRODUCT.md`, `DESIGN.md`, `.impeccable/surfaces/brand.md` (direction
+  contract), `.impeccable/design.json` (sidecar).
+- Plans and specs: `docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`,
+  `docs/superpowers/plans/2026-10-01-brand-starter-pack.md`, §8 added to the D3/D4 plan,
+  `docs/superpowers/specs/2026-10-02-name-conflict-knockout.md`, an "overtaken" note on
+  `SESSION-HANDOFF-2026-09-08.md`.
+- Repo config: `.gitignore` (keepalive log, `.impeccable/` rules), `.gitattributes` (new).
+- `AUTHORSHIP.md` (brand assets section), `README.md` (status, documents), this file.
+
+### 11. Memory and docs updated
+
+Memory: `steward-project.md` (current state, the brand pack, name risk),
+`steward-infrastructure.md` (keepalive task, `pg_stat_statements`, rolled-back seeding bloat),
+`design-skill-routing.md` (impeccable for Steward visual work), `svg-to-png-on-this-machine.md`
+(merged in this session's Edge traps; `headless-edge-rasterising.md` is now a pointer to it).
+The skill observation log has entries 72, 78, 79 (cross-linked), 82 and 83 from this session.
+Docs: everything in §10.
+
+---
+
+## Project record
+
+The sections below are the standing project document: infrastructure, constraints,
+documents, roadmap and design history. They are updated in place; the dated entries above are
+the running log.
+
 **Stage:** Foundation complete. **Inventory core Tasks 1–5 complete**, then **two full
 review rounds** (2026-08-20) and complete remediation of both. Round one, two axes, found a
 confirmed cross-tenant breach and nine spec gaps. Round two, four axes, reviewed the
@@ -21,18 +341,17 @@ saved per movement, not worth rewriting the helper signatures — see §8 of
 `docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`. **D6 done**
 (`docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`). **D8 and C4 are next.**
 
-**→ For the next session, read
+**→ For the next session, read the START HERE entry at the top of this file first.** Then
 [`docs/superpowers/SESSION-HANDOFF-2026-09-08.md`](docs/superpowers/SESSION-HANDOFF-2026-09-08.md)
-first.** It carries the current state, the D2 work and what it left open, the open-work list
-in priority order, and the environment traps. Read
-[`SESSION-HANDOFF-2026-08-20.md`](docs/superpowers/SESSION-HANDOFF-2026-08-20.md) second — it
-is not obsolete: its record of every confirmed defect, the reasoning behind each decision,
-and the standing rules is still the best account of why the inventory core is shaped as it
-is. This file is the project-level companion.
+for the D2 work and its traps, and
+[`SESSION-HANDOFF-2026-08-20.md`](docs/superpowers/SESSION-HANDOFF-2026-08-20.md). Neither is
+obsolete, and the 08-20 one is still the best account of why the inventory core is shaped as
+it is. From 2026-10-06 the running session record lives in dated entries at the top of this
+file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-01 (counts, D4, keepalive; the 2026-09-08 session handoff
-remains the narrative). Header kept in
+**Handoff updated:** 2026-10-06 (dated START HERE entry; D6, the brand pack, the name search;
+counts re-verified against the live database). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -195,11 +514,30 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     `docs/superpowers/plans/2026-08-20-review-round-two-remediation.md`. The four-axis review
     of the round-one remediation: seven confirmed defects, five of them introduced by those
     very fixes. Closing section records the three mistakes made while fixing the mistakes.
-14. **Session handoff** —
-    `docs/superpowers/SESSION-HANDOFF-2026-08-20.md`. **The document to read first.**
-    Complete state, every decision and its reasoning, every mistake and its cost, the open
-    work in priority order, and the environment traps that will otherwise be rediscovered
-    the hard way.
+14. **Session handoff 2026-08-20** —
+    `docs/superpowers/SESSION-HANDOFF-2026-08-20.md`. Every confirmed defect of the two review
+    rounds, the reasoning behind each decision, every mistake and its cost, and the standing
+    rules. Still the best account of why the inventory core is shaped as it is.
+15. **D2 pagination plan** — `docs/superpowers/plans/2026-09-02-d2-pagination.md`. Keyset
+    pagination and closing the direct-read door. Done.
+16. **Session handoff 2026-09-08** — `docs/superpowers/SESSION-HANDOFF-2026-09-08.md`. The D2
+    work, its three defects, the traps (dropped connections, empty-table EXPLAIN), and standing
+    rules 12–14. Marked "overtaken in part".
+17. **D3/D4 plan** — `docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`. D4
+    done; §8 holds the D3 statement-count baseline and the decision to close D3.
+18. **D6 plan** — `docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`. Bounded FEFO,
+    refuse-not-clamp, the FEFO-order index; §8 holds the 300k measurements. Done.
+19. **Brand starter pack plan** — `docs/superpowers/plans/2026-10-01-brand-starter-pack.md`.
+    The Ledger Card direction, the replaceable structure, the tripwires, and what the two
+    finish-review rounds changed (§6).
+20. **Product record** — `PRODUCT.md` (impeccable). Users, positioning, constraints and brand
+    commitments; product truth only.
+21. **Design system record** — `DESIGN.md` (impeccable's documenter), with
+    `.impeccable/design.json`. The built brand system, including the as-built lockup rule.
+    `brand/README.md` says how to use and replace assets.
+22. **Name conflict knockout search** —
+    `docs/superpowers/specs/2026-10-02-name-conflict-knockout.md`. "Steward" is high-risk for
+    commercial use; includes the search log. Not legal clearance.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -275,6 +613,8 @@ future non-bypassing role.
   `tests/structural/invariants.test.ts`, and they now run continuously. Tasks 2 and 3
   shipped a live defect in the gap between a control being written and its proof being
   written, so the gates no longer wait until the end.
+- **Brand starter pack** (2026-10-02) in `brand/`, with 12 tripwires in
+  `tests/structural/brand.test.ts`. See the START HERE entry and `brand/README.md`.
 
 **Operational note — the free tier pauses the project.** `steward-dev` went `INACTIVE`
 after a few idle days and every test failed with `tenant/user … not found` from the
@@ -283,10 +623,10 @@ one of the reasons Pro is a go-live prerequisite. The keepalive task (§4) is th
 if it ever stops firing, `scripts/keepalive.log` stops growing — check that first.
 
 **Not done:**
-- **Performance and conformance items still open after round two**: D2 pagination (the
-  largest gap), D3 round trips, D4 subtree-versus-equality lookup, D6 unbounded FEFO window,
-  D8 grant ceremony removal, C4 conversion discreteness anchor. Full detail and priority
-  order in `docs/superpowers/SESSION-HANDOFF-2026-08-20.md` §6.
+- **Conformance items still open after round two**: D8 (grant ceremony removal) and C4
+  (conversion discreteness anchor). D2, D4 and D6 are done and D3 was closed after measurement
+  (2026-09-07 to 2026-10-01). The D2 index-selection measurement is also still open. Detail in
+  `docs/superpowers/SESSION-HANDOFF-2026-08-20.md` §6.
 - **Inventory core Tasks 6–8: transfers, extended structural gates, the adversarial pass.**
 - Task checkboxes in the plan files are still unchecked. Reconcile or ignore — the tests
   passing is the real record.
@@ -569,19 +909,21 @@ and backdating, and erasing a trail by deleting its organisation.
 
 ## 13. Next action
 
-**→ Start here: [`docs/superpowers/SESSION-HANDOFF-2026-08-20.md`](docs/superpowers/SESSION-HANDOFF-2026-08-20.md)**,
-section 6, which lists the open work in priority order with the reasoning for that order.
+**→ Start here: the START HERE entry at the top of this file**, §8 of which lists the next
+steps in order. `docs/superpowers/SESSION-HANDOFF-2026-08-20.md` §6 holds the original
+reasoning behind the remaining items.
 
-**Recommended next, in this order** (revised 2026-10-01; D2 done 2026-09-07, D4 done
-2026-09-15):
+**Recommended next, in this order** (revised 2026-10-06; D2 done 2026-09-07, D4 done
+2026-09-15, D6 done 2026-10-01, D3 closed 2026-10-01):
 
-1. **D8, C4** — the remaining conformance items, both small. (D6 done 2026-10-01; D3
-   closed after measurement.)
+1. **D8, C4** — the remaining conformance items, both small. Plan first.
 2. **The D2 index-selection measurement** — `scripts/measure-fefo.cjs` shows how to seed
    volume in a rolled-back transaction, and now cleans up after itself.
 3. **Then Task 6 (transfers)**, which the original inventory core plan left open.
+   `stock_movements.operation_id` was built with transfers in mind and will tie a dispatch
+   to its receipt.
 
-**Brand starter pack (2026-10-01).** `brand/` holds the Ledger Card identity: symbol in
+**Brand starter pack (2026-10-02).** `brand/` holds the Ledger Card identity: symbol in
 three drawn tiers, hand-built wordmark, lockups, ZM authorship seal, icon set, four empty
 states, social card, PDF header. Consumers use logical ids through `brand/dist/outputs.json`;
 colours live only in `brand/tokens.json`. Build with `node scripts/build-brand.cjs` (headless
@@ -590,11 +932,11 @@ in `tests/structural/brand.test.ts`. Design record: `PRODUCT.md`, `DESIGN.md` an
 `.impeccable/surfaces/brand.md`; impeccable leads all Steward visual work. "Steward" is **not**
 trademark-checked.
 
-**Housekeeping owed:** `steward-dev` is 320 MB of the free tier's 500 MB, about 300 MB of
-it reclaimable space left in `batches` and `stock_holdings` by the D6 measurement runs. A
-`VACUUM FULL public.batches, public.stock_holdings` returns it; it was not run in-session.
-   `stock_movements.operation_id` was built with transfers in mind and will tie a dispatch
-   to its receipt.
+**Housekeeping owed, and pressing:** `steward-dev` was 373 MB of the free tier's 500 MB on
+2026-10-06, 358 MB of it empty space in `batches` (210 MB) and `stock_holdings` (148 MB), both
+holding zero live rows, left by the D6 measurement runs. At the cap the free tier goes
+read-only. `VACUUM FULL public.batches, public.stock_holdings` returns it; it was blocked
+in-session, so it is the author's to run.
 
 **Deferred deliberately, with reasons recorded**: per-category item attributes and movement
 attributes, FEFO routing (an interface promise, not a database one), a configurable

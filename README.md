@@ -50,8 +50,15 @@ because retrofitting tenant isolation into a live system is the migration nobody
 
 ## Status
 
-In development. The foundation — organisations, permissions, locations, audit — is being
-built and verified before the inventory core.
+In development; there is no user interface yet. The database is built and verified: the
+foundation (organisations, permissions, locations, audit, the platform owner tier) and the
+inventory core's items, batches, serials, units of measure, holdings, movement ledger, FEFO
+selection and keyset pagination. There are 49 migrations and 325 tests. Transfers, the
+collaboration stage (requests, approvals, notifications) and the interface are still to come.
+A starter brand identity is in `brand/`.
+
+"Steward" is a working name. It has not been cleared as a trade mark, and a knockout search
+rates it high-risk for commercial use (see `docs/superpowers/specs/`).
 
 Repository documentation:
 
@@ -59,7 +66,10 @@ Repository documentation:
 |---|---|
 | [`AUTHORSHIP.md`](AUTHORSHIP.md) | Authorship and attribution |
 | [`LICENSE`](LICENSE) | Licence terms |
-| [`HANDOFF.md`](HANDOFF.md) | Current state, decisions, and environment notes |
+| [`HANDOFF.md`](HANDOFF.md) | Current state, decisions, and environment notes; read its START HERE entry first |
+| [`PRODUCT.md`](PRODUCT.md) | Product record: users, positioning, constraints, brand commitments |
+| [`DESIGN.md`](DESIGN.md) | Design system record for the brand |
+| [`brand/README.md`](brand/README.md) | Using and replacing brand assets |
 | `docs/superpowers/specs/` | Design specifications and review records |
 | `docs/superpowers/plans/` | Implementation plans |
 
