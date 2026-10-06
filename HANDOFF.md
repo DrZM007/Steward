@@ -7,7 +7,127 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-06 12:45 SAST — D8 grant gate and C4 conversion anchor
+## START HERE — 2026-10-06 16:15 SAST — Handoff to a new session
+
+Session: "Steward — Part 1: D3–D6, brand pack, name search" (Claude Code, Code tab, run
+2026-10-01 to 2026-10-06). It hands over to a new session titled "Steward — Part 2: D2 index
+measurement". Both are in the "Steward" sidebar group of the Claude login this machine was using
+on 2026-10-06. The Part numbers restart in this login: the author's other Claude login holds
+earlier Steward chats whose numbering cannot be seen from here. The two entries directly below
+(12:45 and 11:30) hold this session's full record. This entry adds no new work; it re-verifies
+the state and sets the starting point.
+
+### 1. Where things stand
+
+Steward's database is complete through the inventory core's Tasks 1–5 and every item from the
+two 2026-08-20 review rounds. D2, D4, D6, D8's gate and C4 are done; D3 was closed after
+measurement; D8's ceremony deletion is deferred to a verified migration squash after the Pro
+upgrade. A replaceable brand starter pack exists in `brand/`. The product name is high-risk for
+commercial use, and that decision is the author's. **The next work is the D2 index-selection
+measurement, and it needs a plan approved before any code.** One housekeeping action is owed by
+the author and is pressing: the development database is near its free-tier cap.
+
+Verified 2026-10-06 16:11 SAST:
+
+- Branch `master`, HEAD `e10ffc9` before this entry's commit, which matched `origin/master`.
+  **This entry is committed locally and NOT pushed**, so local will be one commit ahead. Ask the
+  author before pushing it. The working tree is otherwise clean.
+- `steward-dev` up. **50 migrations** live, 50 files.
+- Structural suite **55/55** across 5 files, re-run 16:11. The full suite, **344 tests across 27
+  files**, last ran 2026-10-06 ~12:30 and passed (three foreground chunks: 128 / 102 / 114). No
+  SQL has changed since.
+- **Database 373 MB of the free tier's 500 MB.** 358 MB is empty space in `public.batches` (210
+  MB) and `public.stock_holdings` (148 MB), both holding zero live rows, left by the D6 volume
+  measurements. `VACUUM FULL public.batches, public.stock_holdings` returns it. The session's
+  safety layer blocked it, so it is the author's to run. **Not yet run** as of 16:11.
+- **Not verified:** whether the `Steward keepalive` scheduled task has ever run (the check was
+  blocked twice). The database staying up suggests it works.
+- Nothing is running.
+
+### 2. What this session did
+
+Everything is in the 11:30 and 12:45 entries below. In short: housekeeping and the keepalive
+task; the D3 measurement and its closure; D6 (refuse-not-clamp bound, FEFO-order index, 1–2 s
+to 2–3 ms at 300k batches); the brand starter pack under impeccable with two finish-review
+rounds; the name knockout search; a full documentation pass; the D8 gate; and C4. Since 12:45:
+only this re-verification and handoff.
+
+### 3. Decisions, each with its reason
+
+All recorded with reasons in the two entries below. None new since 12:45.
+
+### 4. Options considered and rejected
+
+All recorded below. None new.
+
+### 5. Minor details a new session needs on day one
+
+- **Run the brand build and anything that drives headless Edge from PowerShell or an ordinary
+  terminal, not the Bash tool**, whose sandbox can stop Edge starting with exit 0 and no output.
+- **The full suite takes about 17 minutes.** Run it as three foreground chunks (`tests/structural
+  tests/foundation`; the first 9 files of `tests/inventory`; the rest) and read the output
+  directly, or in the background redirected to a file. Never pipe `npm test` through `tail`.
+- **To query the live database**, use a one-off Node script run from the repo folder that loads
+  `.env` with `dotenv` and connects with `pg` (both in `node_modules`). The Supabase MCP server
+  was not reliably connected in this session. Never print `STEWARD_DB_URL`.
+- **When writing scripts that contain non-ASCII text** (en dashes, arrows), avoid feeding them to
+  Node through a Bash heredoc. Two such attempts on 2026-10-06 failed to match text that was
+  byte-identical on disk, and the cause was never established. The Edit tool and files written
+  with the Write tool both worked.
+- Migrations apply with `npx supabase db push --db-url "$STEWARD_DB_URL"` after
+  `set -a; . ./.env; set +a`. Do a dry run first; ignore the Docker noise in its output.
+
+### 6. The author's words that matter
+
+"prep handoff for new session to pick up". Earlier standing words are in the entries below. Of
+these, three matter on day one: "push when green" (given for D6, the brand pack and D8/C4 only;
+ask again for new work), "have impeccable help with any visual related things", and the
+plan-before-acting rule.
+
+### 7. Open questions and decisions awaiting the author
+
+1. **Run `VACUUM FULL public.batches, public.stock_holdings`** (pressing; 373 of 500 MB; at the
+   cap the free tier goes read-only).
+2. **The product name:** keep it internal for now, commission an attorney search, or start a
+   rename shortlist. Record: `docs/superpowers/specs/2026-10-02-name-conflict-knockout.md`.
+3. Confirm the keepalive task's first run (a 2026-10-01 `OK` line in `scripts/keepalive.log`).
+4. Whether to delete duplicate Observation 82 from the skill observation log (it is cross-linked
+   to 79).
+5. Standing items: the Pro upgrade and point-in-time recovery, retention periods, session idle
+   timeout, departmental requirements (project record §10).
+
+### 8. Next steps, in order
+
+1. **Check the database size first.** If it is still 373 MB, remind the author of §7.1 before
+   any volume work, because seeding 300k rows adds to it.
+2. **Plan the D2 index-selection measurement** and present it for approval. The question: at
+   realistic volume, which index does the item-filtered `list_stock_movements` query choose, and
+   is `stock_movements_item_time_idx` dead weight on the hottest write table (the D5 concern)?
+   Method: seed movements in a transaction that always rolls back, the way
+   `scripts/measure-fefo.cjs` seeds batches; `ANALYZE` inside the transaction; `EXPLAIN (ANALYZE,
+   BUFFERS)` the list queries; vacuum after. Background in
+   `docs/superpowers/SESSION-HANDOFF-2026-09-08.md` §3 ("What D2 left open").
+3. Then Task 6 (transfers), Task 7, and the Task 8 adversarial pass, each planned first.
+
+### 9. Do-not-touch list
+
+Everything in the 11:30 entry's §9 and the 12:45 entry's §9, chiefly: authorship notices and
+their 13 + 12 tripwires; no patient data; no Docker; never edit applied migrations to tidy them;
+never hand-edit `brand/dist/` or `tokens.css`; never reset `pg_stat_statements`; never seed
+volume without vacuuming after; "Steward" not trademark-cleared.
+
+### 10. Files created or edited
+
+Since 12:45: this entry in `HANDOFF.md` only.
+
+### 11. Memory and docs updated
+
+`steward-project.md` already records the state as of 12:45. This handoff adds no new fact to it
+beyond the new session's title, which is in this entry.
+
+---
+
+## 2026-10-06 12:45 SAST — D8 grant gate and C4 conversion anchor
 
 Session: the same Claude Code session as the entry below, continued after the documentation
 pass on "keep going". Read this entry, then the 11:30 entry below for everything before it.
