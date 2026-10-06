@@ -64,6 +64,58 @@ describe('structural invariants', () => {
     });
   });
 
+  it('grants authenticated execute on every client function', async () => {
+    // D8 (2026-10-06). The complement of the gate above: anonymous callers
+    // reach nothing, and signed-in callers reach every function written for
+    // them. Each migration grants only what it creates, so a forgotten grant
+    // would otherwise surface as a client call failing in use, not as a
+    // failing build. This is the risk the repeated grant ceremony in the
+    // early migrations was guarding against, ineffectively.
+    //
+    // A client function is any function in public that an extension does not
+    // own and that is not a trigger or event trigger (rls_auto_enable is
+    // Supabase's automatic-RLS event trigger; no client calls it).
+    // steward_private is deliberately out of scope: its client-executable
+    // helpers were argued one by one in the 2026-08-20 review, and the Data
+    // API does not expose that schema.
+    //
+    // ONE query text serves the gate, the coverage check and the negative
+    // control, so the control cannot drift from the thing it controls.
+    const CLIENT_FUNCTIONS = `
+      select p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as fn,
+             has_function_privilege('authenticated', p.oid, 'execute') as can_execute
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public'
+        and p.prokind = 'f'
+        and p.prorettype not in ('trigger'::regtype, 'event_trigger'::regtype)
+        and not exists (
+          select 1 from pg_depend d
+          where d.objid = p.oid and d.deptype = 'e'
+        )
+      order by 1
+    `;
+    await withRollback(async (client) => {
+      const { rows } = await client.query(CLIENT_FUNCTIONS);
+      // Coverage: a filter that matched nothing would pass vacuously. There
+      // were 23 client functions on 2026-10-06.
+      expect(rows.length).toBeGreaterThanOrEqual(20);
+      expect(rows.filter((r) => !r.can_execute).map((r) => r.fn)).toEqual([]);
+
+      // Negative control: a client function shipped without its grant must be
+      // flagged by the very same query.
+      await client.query(`
+        create function public.d8_ungranted_probe() returns integer
+        language sql stable set search_path = '' as 'select 1'
+      `);
+      await client.query(
+        'revoke execute on function public.d8_ungranted_probe() from public, anon, authenticated',
+      );
+      const { rows: caught } = await client.query(CLIENT_FUNCTIONS);
+      expect(caught.filter((r) => !r.can_execute).map((r) => r.fn)).toEqual(['d8_ungranted_probe()']);
+    });
+  });
+
   it('grants client roles nothing beyond SELECT on any table', async () => {
     // RLS does NOT apply to TRUNCATE. On 2026-08-16 `authenticated` held
     // TRUNCATE, TRIGGER and REFERENCES on every table from Supabase's
