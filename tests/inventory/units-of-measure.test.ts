@@ -224,3 +224,140 @@ describe('units of measure', () => {
     });
   });
 });
+
+describe('conversion anchored to the item base unit (C4)', () => {
+  // Spec 6.3: "An item whose base unit is a discrete count rejects any
+  // conversion producing a non-integer result." The rule belongs to the
+  // ITEM'S BASE UNIT, because every stored quantity is in the base unit.
+  // Without an item, convert_quantity can only check the target unit, which
+  // wrongly refuses a fractional DISPLAY value (3 vials shown as 1.5 packs).
+  // With p_item_id it anchors the rule where the spec puts it.
+
+  /** A discrete base unit (vial), a discrete display unit (pack), an item. */
+  async function seedVials(client: PoolClient, userId: string) {
+    return asUser(client, userId, async () => {
+      const vial = await client.query(
+        `select public.create_unit_of_measure('VIAL','Vial',true) as id`,
+      );
+      const pack = await client.query(
+        `select public.create_unit_of_measure('PACK','Pack of 2',true) as id`,
+      );
+      const box = await client.query(
+        `select public.create_unit_of_measure('BOX','Box',false) as id`,
+      );
+      const item = await client.query(
+        `select public.create_item('C4-VIAL','Vial item',null,null,$1,'quantity') as id`,
+        [vial.rows[0].id],
+      );
+      // vial -> pack is a display conversion; box -> vial is an entry one.
+      await client.query(
+        `select public.set_unit_conversion($1,$2,0.5,now() - interval '1 minute')`,
+        [vial.rows[0].id, pack.rows[0].id],
+      );
+      await client.query(
+        `select public.set_unit_conversion($1,$2,2.5,now() - interval '1 minute')`,
+        [box.rows[0].id, vial.rows[0].id],
+      );
+      return {
+        vialId: vial.rows[0].id as string,
+        packId: pack.rows[0].id as string,
+        boxId: box.rows[0].id as string,
+        itemId: item.rows[0].id as string,
+      };
+    });
+  }
+
+  it('displays a discrete base quantity in a discrete alternate unit, fractionally', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ['manage_item_catalogue']);
+      const u = await seedVials(client, userId);
+      await asUser(client, userId, async () => {
+        const { rows } = await client.query(
+          `select public.convert_quantity($1,$2,3,now(),$3) as qty`,
+          [u.vialId, u.packId, u.itemId],
+        );
+        expect(Number(rows[0].qty)).toBe(1.5);
+      });
+    });
+  });
+
+  it('refuses entry that would store a fraction of a discrete base unit', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ['manage_item_catalogue']);
+      const u = await seedVials(client, userId);
+      await asUser(client, userId, async () => {
+        const error = await expectRejection(
+          client,
+          `select public.convert_quantity($1,$2,3,now(),$3)`,
+          [u.boxId, u.vialId, u.itemId],
+        );
+        // Prove the function exists and refused, not that it is absent.
+        expect(error.code).not.toBe('42883');
+        expect(error.code).toBe('22023');
+        expect(error.message).toMatch(/discrete|whole/i);
+      });
+    });
+  });
+
+  it('allows a fraction when the item base unit is not discrete', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ['manage_item_catalogue']);
+      await asUser(client, userId, async () => {
+        const ml = await client.query(
+          `select public.create_unit_of_measure('ML','Millilitre',false) as id`,
+        );
+        const l = await client.query(
+          `select public.create_unit_of_measure('L','Litre',false) as id`,
+        );
+        const item = await client.query(
+          `select public.create_item('C4-ML','Reagent',null,null,$1,'quantity') as id`,
+          [ml.rows[0].id],
+        );
+        await client.query(
+          `select public.set_unit_conversion($1,$2,1000,now() - interval '1 minute')`,
+          [l.rows[0].id, ml.rows[0].id],
+        );
+        const { rows } = await client.query(
+          `select public.convert_quantity($1,$2,0.0005,now(),$3) as qty`,
+          [l.rows[0].id, ml.rows[0].id, item.rows[0].id],
+        );
+        expect(Number(rows[0].qty)).toBe(0.5);
+      });
+    });
+  });
+
+  it('refuses an item from another organisation', async () => {
+    await withRollback(async (client) => {
+      const a = await seedWith(client, ['manage_item_catalogue']);
+      const b = await seedWith(client, ['manage_item_catalogue']);
+      const foreign = await seedVials(client, b.userId);
+      const mine = await seedVials(client, a.userId);
+      await asUser(client, a.userId, async () => {
+        const error = await expectRejection(
+          client,
+          `select public.convert_quantity($1,$2,3,now(),$3)`,
+          [mine.vialId, mine.packId, foreign.itemId],
+        );
+        expect(error.code).not.toBe('42883');
+        expect(error.code).toBe('42704');
+      });
+    });
+  });
+
+  it('keeps the target-unit check when no item is given', async () => {
+    // Unchanged behaviour, and the documented limitation: without an item the
+    // function cannot know the base, so a discrete target is still checked.
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ['manage_item_catalogue']);
+      const u = await seedVials(client, userId);
+      await asUser(client, userId, async () => {
+        const error = await expectRejection(
+          client,
+          `select public.convert_quantity($1,$2,3,now())`,
+          [u.vialId, u.packId],
+        );
+        expect(error.code).toBe('22023');
+      });
+    });
+  });
+});

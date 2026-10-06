@@ -488,7 +488,9 @@ describe('structural invariants', () => {
       //   set_unit_conversion  — "rejects a conversion referencing another
       //                           organisation's unit"
       //   convert_quantity     — "will not convert using another
-      //                           organisation's conversion"
+      //                           organisation's conversion"; and, for the
+      //                           p_item_id added by C4 (20261006090000),
+      //                           "refuses an item from another organisation"
       //   create_unit_of_measure — takes no entity identifier, so there is no
       //                           foreign identifier to hand it; its scoping is
       //                           proven by "unit of measure codes are unique
