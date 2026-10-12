@@ -7,7 +7,183 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-06 16:15 SAST — Handoff to a new session
+## START HERE — 2026-10-12 17:30 SAST — VACUUM FULL and the D2 index-selection measurement
+
+Session: "Steward — Part 2: D2 index measurement" (Claude Code, Code tab). It opened on
+2026-10-06 with a readiness check against the entry below, then resumed on 2026-10-12 with
+"keep going". This entry supersedes the open-questions and next-steps lists of the entry below.
+
+### 1. Where things stand
+
+The D2 index-selection measurement is done and changes nothing: `stock_movements_item_time_idx`
+earns its place, and the list functions never switch to a generic plan. It found two real
+costs, a location's history and the tracking-mode trigger both walking the ledger, and four
+optional follow-ups. Each needs its own plan. The development database is back to 15 MB.
+**The next work is Task 6 (transfers), plan first.**
+
+Verified 2026-10-12 17:25 SAST:
+
+- Branch `master`, synced with `origin/master` before this entry's commit (the author pushed
+  `ddfe86a`). **This entry's commit is local and not pushed**: the author's answer was "ask me
+  at the end".
+- `steward-dev` up, **50 migrations** live and 50 files. **15 MB** (was 373 MB).
+- Structural suite **55/55** across 5 files, re-run after adding the new script (the authorship
+  tripwire covers `scripts/*.cjs`). No SQL changed this session, so the full suite (344 tests,
+  27 files) was not re-run.
+- Keepalive confirmed working: `scripts/keepalive.log` has `OK` lines on 10-01, 10-02, 10-05,
+  10-07 and 10-10.
+- Nothing is running. No measurement session, lock or orphan remains (checked after every run).
+
+### 2. What this session did, in order
+
+1. **2026-10-06: readiness check.** Every count in the entry below matched the live state.
+2. **2026-10-12: re-verified.** Git was synced with origin, the keepalive log showed regular runs,
+   and the database was still 373 MB. **All 358 MB of that was index bloat**: both heaps were 8 kB.
+   Plain VACUUM truncates empty heap pages but never returns index pages. That shaped the
+   method.
+3. **Read-only catalogue probes.** The 11 indexes, every function that reads the ledger, the
+   triggers and constraints, and the planner settings. Three findings. Both list functions are
+   plpgsql with catch-all filters (`p_x is null or col = p_x`), so the real question was the
+   plan cache, which literal-value probes can never see. `auto_explain` is preloaded and its
+   settings can be set per transaction with `log_level = notice` (`LOAD` is refused), so a
+   function's internal plans come back to the client. `reverses_idx` duplicates
+   `one_reversal_per_movement`.
+4. **Plan** `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md`: six
+   hypotheses, the copy-and-swap method, ten controls, a disk guard. Approved through three
+   questions (§6 below).
+5. **VACUUM FULL** on `batches` and `stock_holdings`, on the author's approval: 373 MB to 15 MB.
+   The safety layer allowed it this time, with explicit approval.
+6. **`scripts/measure-movement-index-selection.cjs`** written. Structural suite 55/55.
+7. **Pilot, 10k rows.** The first attempt stopped on an SQL error and left nothing behind. The
+   second passed every control.
+8. **Full run A, 400k rows.** Every control passed.
+9. **Full run B**, with plan costs and a new run 1b added. The pooler dropped the connection
+   mid-run, and the process died before its post-run checks. They were done by hand and the
+   state was clean. Then the script was fixed (an `error` listener, a reconnect for its checks,
+   progress timestamps).
+10. **Full run C.** Every control passed. Results are in the plan's §8.
+11. Plan §8, this file, memory, commit.
+
+Things that failed, recorded so they are not repeated:
+
+- `ORDER BY base_ts` in the seed was ambiguous. A CASE expression takes its output name from
+  its ELSE branch, so the `occurred_at` CASE was also named `base_ts`. Qualify ORDER BY columns
+  in an INSERT ... SELECT.
+- Run B: no `error` listener on the `pg` client, so a dropped connection killed Node before its
+  `finally` block ran. The background job still reported exit 0, because the shell wrapper's
+  `echo` ran last.
+- My first state check used an unqualified `relname` across a join (ambiguous column). Trivial.
+
+### 3. Decisions, each with its reason
+
+- **Copy and swap rather than seeding the real table.** My recommendation; approved. D6's
+  method would have left about 160 MB of permanent index bloat at 400k rows. Explaining a copied
+  query against a scratch table leaves nothing, but can drift from the real function and cannot
+  show the plan cache across calls. The swap keeps the real function, plan cache and table
+  definition. A rolled-back `CREATE TABLE` deletes its files, and C8 proved zero residue on
+  every run. The cost is an ACCESS EXCLUSIVE lock on the ledger for about 90 seconds per run.
+- **Plans read through `auto_explain` NOTICEs, classified custom or generic by `$n` in their
+  conditions.** The classifier is tested both ways before its verdicts count (C5).
+- **Run 1b and plan costs added during execution.** The plan said "if H1 is refuted, record
+  why". Without costs the why could only be guessed.
+- **Write cost measured with, without, then with again**, so the "with" figure brackets the
+  "without". The spread between runs was still too wide for a precise number. Reported as a
+  range.
+- **One retry after run B.** Every failure path rolls back, and the state was verified clean
+  first. Had it failed again at the same point, I would have stopped and investigated.
+- **Keep `item_time_idx`.** It serves every item-filtered call at 0.01–0.2 ms. The only other
+  path costs 70 ms for a rare or new item at 250k rows, and grows with the ledger.
+- **No schema change from a measurement.** Every follow-up is its own plan and the author's
+  call.
+
+### 4. Options considered and rejected
+
+- Seeding the real ledger (D6's method): about 160 MB of index bloat.
+- Copied query text against a scratch table: drift, and blind to the plan cache.
+- Emulating the plan cache with `PREPARE`: unnecessary once `auto_explain` worked on the real
+  function.
+- `LOAD 'auto_explain'`: refused, and not needed.
+- Dropping `item_time_idx`: refuted by H2.
+- `RESET ALL` to force a plpgsql recompile for run 1b: it would also clear the function's
+  `search_path`. `ALTER FUNCTION ... SET plan_cache_mode = auto` rewrites the `pg_proc` row
+  instead, which forces a recompile and a fresh plan cache. It was rolled back with everything
+  else.
+
+### 5. Minor details
+
+- `auto_explain` settings that work for `postgres`, per transaction: `log_min_duration = 0`,
+  `log_nested_statements = on`, `log_analyze = on`, `log_buffers = on`, `log_timing = on`,
+  `log_format = 'json'`, `log_level = notice`.
+- The seed is deterministic. Its pseudo-random values are md5 hashes of the row number,
+  computed the same way in SQL and in JS. That is why C3 can check every distribution count
+  exactly, and why the seed can run in two chunks (a 10k pilot to measure bytes per row, then
+  the rest).
+- About 0.65 kB per movement: heap 195 bytes, indexes about 440. Peak 326 MB during a 400k run.
+- A full 400k run takes about 3.5 minutes; seeding takes 54–59 s. The swap lock is held from
+  the swap to the rollback.
+- Copy indexes get generated names; the script maps them back to the originals by definition.
+- The plan cache keeps a generic plan only once its cost falls below the average custom-plan
+  cost. Generic costs: 6,547 for `list_stock_movements`, 1,193 for `_by_seq`. The highest custom
+  cost seen was 3,505 (quiet location).
+- In Git Bash here, `TZ=Africa/Johannesburg date` printed UTC. Times in this entry are SAST,
+  converted by hand.
+
+### 6. The author's words that matter
+
+"keep going". The three answers: "Approve as written", "You try it, I approve" (VACUUM FULL),
+"Ask me at the end" (push).
+
+### 7. Open questions and decisions awaiting the author
+
+1. **Push** this session's commit (local only).
+2. **Which follow-ups to take, if any** (plan §8.7): the tracking-mode trigger fix (smallest);
+   location-history indexing (decide before the interface stage); pinning the list functions to
+   custom plans (an optional guard); dropping `reverses_idx` (only alongside another ledger
+   migration).
+3. **The product name** (unchanged; `docs/superpowers/specs/2026-10-02-name-conflict-knockout.md`).
+4. Whether to delete duplicate Observation 82 from the skill observation log (unchanged).
+5. Standing items: the Pro upgrade and point-in-time recovery, retention periods, session idle
+   timeout, departmental requirements (project record §10).
+
+Closed this session: the VACUUM FULL (done) and the keepalive's first run (confirmed).
+
+### 8. Next steps, in order
+
+1. **Plan Task 6 (transfers)** and present it for approval. `stock_movements.operation_id` was
+   built to tie a dispatch to its receipt; read the inventory core plan's Task 6 and
+   `SESSION-HANDOFF-2026-08-20.md` §6 first.
+2. Any follow-up from step 2 of §7 that the author picks, each planned separately.
+3. Then Task 7 and the Task 8 adversarial pass.
+
+### 9. Do-not-touch list
+
+Everything in the earlier entries' §9 lists, plus:
+
+- **Do not seed volume into a real table again.** Use the copy-and-swap method in
+  `scripts/measure-movement-index-selection.cjs`.
+- **Never run that script while anything else uses `steward-dev`**, the test suite included: the
+  swap holds an ACCESS EXCLUSIVE lock on the ledger.
+- The script's C1 expects exactly 11 indexes. If an index is added or dropped, update that
+  number deliberately; do not loosen the check.
+
+### 10. Files created or edited
+
+- `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md` (new, done).
+- `scripts/measure-movement-index-selection.cjs` (new).
+- `HANDOFF.md`: this entry; the 10-06 entry's heading (no longer "START HERE"); project record
+  stage paragraph, §5 document list, §7, §13.
+
+### 11. Memory and docs updated
+
+Memory: `steward-infrastructure.md` (keepalive verified, the bloat was index-only, the database
+now 15 MB, `auto_explain` usable through SET, the copy-and-swap method); `steward-project.md`
+(state). Skill observation log: Observation 78 reinforced (index bloat; residue-free method;
+measure the plan cache), Observation 120 added (cleanup checks in `finally` do not survive a
+process crash).
+
+---
+
+## 2026-10-06 16:15 SAST — Handoff to a new session
 
 Session: "Steward — Part 1: D3–D6, brand pack, name search" (Claude Code, Code tab, run
 2026-10-01 to 2026-10-06). It hands over to a new session titled "Steward — Part 2: D2 index
@@ -573,7 +749,8 @@ round-one fixes**. All closed. Then **D2, keyset pagination**, which also closed
 direct-read door on the three unbounded-growth tables. Then **D4** (2026-09-15), the
 site-lookup equality rewrite. Then **D6** (2026-10-01), the bounded FEFO selection:
 1–2 s down to 2–3 ms at 300k batches, refusing rather than clamping. Then **D8's grant gate and C4's
-conversion anchor** (2026-10-06). **50 migrations**, **27 test files, 344 tests**, all passing
+conversion anchor** (2026-10-06). Then **the D2 index-selection measurement** (2026-10-12), a
+measurement with no schema change. **50 migrations**, **27 test files, 344 tests**, all passing
 2026-10-06.
 
 Remaining in the core plan: Task 6 (transfers), Task 7 (structural gates extended), Task 8
@@ -583,7 +760,10 @@ saved per movement, not worth rewriting the helper signatures — see §8 of
 (`docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`). **D8 gate and C4 done**
 (`docs/superpowers/plans/2026-10-06-d8-c4-grant-gate-and-conversion-anchor.md`); D8's
 ceremony deletion is deliberately deferred to a verified squash after the Pro upgrade. **The
-D2 index-selection measurement is next.**
+D2 index-selection measurement is done** (2026-10-12,
+`docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md` §8): `item_time_idx`
+stays, the plan cache never goes generic, and location history and the tracking-mode trigger
+walk the ledger. Four optional follow-ups are listed there. **Task 6 is next.**
 
 **→ For the next session, read the START HERE entry at the top of this file first.** Then
 [`docs/superpowers/SESSION-HANDOFF-2026-09-08.md`](docs/superpowers/SESSION-HANDOFF-2026-09-08.md)
@@ -594,8 +774,8 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-06 (dated START HERE entry; D6, the brand pack, the name search;
-counts re-verified against the live database). Header kept in
+**Handoff updated:** 2026-10-12 (dated entry: VACUUM FULL, the D2 index-selection
+measurement; counts re-verified against the live database). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -782,6 +962,10 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
 22. **Name conflict knockout search** —
     `docs/superpowers/specs/2026-10-02-name-conflict-knockout.md`. "Steward" is high-risk for
     commercial use; includes the search log. Not legal clearance.
+23. **D2 index-selection measurement** —
+    `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md`. The ledger's plans
+    at 400k rows, measured through `auto_explain` on the real functions over a swapped-in copy.
+    §8 holds the results and four optional follow-ups. Done.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -870,7 +1054,8 @@ if it ever stops firing, `scripts/keepalive.log` stops growing — check that fi
 **Not done:**
 - **Round-two items:** all closed as of 2026-10-06. D2, D4, D6, the D8 gate and C4 are
   done; D3 was closed after measurement; D8's ceremony deletion is deferred to a verified
-  migration squash after the Pro upgrade. Still open: the D2 index-selection measurement.
+  migration squash after the Pro upgrade. The D2 index-selection measurement followed on
+  2026-10-12 and changed nothing; its follow-ups are optional (see its plan, §8.7).
 - **Inventory core Tasks 6–8: transfers, extended structural gates, the adversarial pass.**
 - Task checkboxes in the plan files are still unchecked. Reconcile or ignore — the tests
   passing is the real record.
@@ -1157,17 +1342,24 @@ and backdating, and erasing a trail by deleting its organisation.
 steps in order. `docs/superpowers/SESSION-HANDOFF-2026-08-20.md` §6 holds the original
 reasoning behind the remaining items.
 
-**Recommended next, in this order** (revised 2026-10-06; D2 done 2026-09-07, D4 done
-2026-09-15, D6 done 2026-10-01, D3 closed 2026-10-01):
+**Recommended next, in this order** (revised 2026-10-12; D2 done 2026-09-07, D4 done
+2026-09-15, D6 done 2026-10-01, D3 closed 2026-10-01, D8 gate and C4 done 2026-10-06, the D2
+index-selection measurement done 2026-10-12):
 
-1. **The D2 index-selection measurement** (D8 gate and C4 done 2026-10-06). Plan first.
-   `scripts/measure-fefo.cjs` shows how to seed volume in a rolled-back transaction, and
-   cleans up after itself.
-2. **Then Task 6 (transfers)**, which the original inventory core plan left open.
+1. **Task 6 (transfers)**, which the original inventory core plan left open. Plan first.
    `stock_movements.operation_id` was built with transfers in mind and will tie a dispatch
    to its receipt.
+2. **Optional, each its own plan:** the four follow-ups in §8.7 of
+   `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md`. The tracking-mode
+   trigger fix is the smallest; location-history indexing should be decided before the
+   interface stage.
 3. **Reserved: D8's ceremony deletion**, only as part of a verified migration squash once the
    Pro upgrade allows a fresh replay.
+
+**For any future volume measurement**, use `scripts/measure-movement-index-selection.cjs`'s
+method rather than `measure-fefo.cjs`'s: seed a `LIKE ... INCLUDING ALL` copy and swap it in
+inside the rolled-back transaction. It leaves nothing behind, where seeding the real table
+leaves index bloat that only `VACUUM FULL` or `REINDEX` returns.
 
 **Brand starter pack (2026-10-02).** `brand/` holds the Ledger Card identity: symbol in
 three drawn tiers, hand-built wordmark, lockups, ZM authorship seal, icon set, four empty
@@ -1178,11 +1370,10 @@ in `tests/structural/brand.test.ts`. Design record: `PRODUCT.md`, `DESIGN.md` an
 `.impeccable/surfaces/brand.md`; impeccable leads all Steward visual work. "Steward" is **not**
 trademark-checked.
 
-**Housekeeping owed, and pressing:** `steward-dev` was 373 MB of the free tier's 500 MB on
-2026-10-06, 358 MB of it empty space in `batches` (210 MB) and `stock_holdings` (148 MB), both
-holding zero live rows, left by the D6 measurement runs. At the cap the free tier goes
-read-only. `VACUUM FULL public.batches, public.stock_holdings` returns it; it was blocked
-in-session, so it is the author's to run.
+**Housekeeping, done 2026-10-12:** `steward-dev` had been at 373 MB of the free tier's 500 MB,
+358 MB of it index bloat in `batches` and `stock_holdings` left by the D6 measurement runs.
+`VACUUM FULL public.batches, public.stock_holdings`, run on the author's approval, took it to
+15 MB.
 
 **Deferred deliberately, with reasons recorded**: per-category item attributes and movement
 attributes, FEFO routing (an interface promise, not a database one), a configurable
