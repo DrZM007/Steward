@@ -259,6 +259,63 @@ describe('operation_id cannot be set by a client', () => {
     });
   });
 
+  it('keeps the movement helpers that read rows by id away from every client role', async () => {
+    // 2026-10-13, found by Task 7's audit of the scope-violation waivers.
+    // check_batch_expiry, next_serial_state and validate_serial_placement look
+    // rows up by the identifier they are handed, with no organisation filter:
+    // their caller, record_movement_impl, has already validated every
+    // identifier. Since D7 they were granted to authenticated, on the argument
+    // that they "reveal nothing a caller could not already reach". They did.
+    // Called directly with another organisation's identifiers, one returned
+    // that organisation's batch expiry date, one a movement's prior serial
+    // state, one whether a serial was held at a location. Reproduced live,
+    // with controls, before the fix (20261013140000).
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select p.proname,
+               has_function_privilege('authenticated', p.oid, 'execute') as authed,
+               has_function_privilege('anon', p.oid, 'execute') as anon
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'steward_private'
+          and p.proname in ('check_batch_expiry', 'next_serial_state', 'validate_serial_placement')
+        order by 1
+      `);
+      expect(rows.map((r) => r.proname)).toEqual([
+        'check_batch_expiry',
+        'next_serial_state',
+        'validate_serial_placement',
+      ]);
+      expect(rows.filter((r) => r.authed || r.anon).map((r) => r.proname)).toEqual([]);
+    });
+  });
+
+  it('cannot read another organisation batch expiry through check_batch_expiry', async () => {
+    // The leak itself, as a regression: the attacker holds no permissions and
+    // knows only the victim batch's id.
+    await withRollback(async (client) => {
+      const victim = await seedWith(client, ALL);
+      const attacker = await seedWith(client, []);
+      let batch = '';
+      await asUser(client, victim.userId, async () => {
+        const unit = await client.query(`select public.create_unit_of_measure('U-LEAK','Unit') as id`);
+        const item = await client.query(
+          `select public.create_item('LEAK','Item',null,null,$1,'batch') as id`, [unit.rows[0].id]);
+        const b = await client.query(
+          `select public.create_batch($1,'LOT-SECRET','2021-03-14',null) as id`, [item.rows[0].id]);
+        batch = b.rows[0].id;
+      });
+      await asUser(client, attacker.userId, async () => {
+        const error = await expectRejection(
+          client,
+          `select steward_private.check_batch_expiry($1,'issue',null,null)`,
+          [batch],
+        );
+        expect((error as Error & { code?: string }).code).toBe('42501');
+        expect(error.message).not.toMatch(/2021-03-14|expired/);
+      });
+    });
+  });
+
   it('does not let a poisoned operation_id turn a real issue into a no-op', async () => {
     await withRollback(async (client) => {
       const { userId } = await seedWith(client, ALL);

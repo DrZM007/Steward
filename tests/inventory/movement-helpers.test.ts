@@ -9,7 +9,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { pool, withRollback, asUser, expectRejection } from '../helpers/db';
+import { pool, withRollback, asUser, asDefinerFor, expectRejection } from '../helpers/db';
 
 afterAll(async () => {
   await pool.end();
@@ -169,10 +169,12 @@ describe('next_serial_state', () => {
           ['disposal', null, 'disposed'],
         ];
         for (const [type, dest, expected] of cases) {
-          const { rows } = await client.query(
+          // Internal since 20261013140000: called as record_movement_impl calls
+          // it, with the owner's privileges and the caller's identity.
+          const { rows } = await asDefinerFor(client, userId, () => client.query(
             `select steward_private.next_serial_state($1::public.movement_type,$2,null,'held') as s`,
             [type, dest],
-          );
+          ));
           expect(rows[0].s).toBe(expected);
         }
       });
@@ -187,10 +189,10 @@ describe('next_serial_state', () => {
         [orgId],
       );
       await asUser(client, userId, async () => {
-        const { rows } = await client.query(
+        const { rows } = await asDefinerFor(client, userId, () => client.query(
           `select steward_private.next_serial_state('transfer_out',$1,null,'held') as s`,
           [transit.rows[0].id],
-        );
+        ));
         expect(rows[0].s).toBe('in_transit');
       });
     });
@@ -221,10 +223,10 @@ describe('next_serial_state', () => {
           `select public.record_movement($1,null,$2,1,'receipt','purchase',null,$3,$4) as id`,
           [item.rows[0].id, site.rows[0].id, serial.rows[0].id, randomUUID()],
         );
-        const { rows } = await client.query(
+        const { rows } = await asDefinerFor(client, userId, () => client.query(
           `select steward_private.next_serial_state('reversal',null,$1,'held') as s`,
           [receipt.rows[0].id],
-        );
+        ));
         // The receipt moved the serial from null to 'held', so reversing it
         // restores null-before, which the helper reports as 'held' rather than
         // inventing 'issued'.
@@ -252,11 +254,11 @@ describe('check_batch_expiry', () => {
         const batch = await client.query(
           `select public.create_batch($1,'LOT','2020-01-31',null) as id`, [item.rows[0].id],
         );
-        const error = await expectRejection(
+        const error = await asDefinerFor(client, userId, () => expectRejection(
           client,
           `select steward_private.check_batch_expiry($1,'issue',$2,null)`,
           [batch.rows[0].id, site.rows[0].id],
-        );
+        ));
         expect(error.message).toMatch(/expired/i);
       });
     });
@@ -280,10 +282,10 @@ describe('check_batch_expiry', () => {
           `select public.create_batch($1,'LOT','2020-01-31',null) as id`, [item.rows[0].id],
         );
         // Returns void; the assertion is that it does not raise.
-        await client.query(
+        await asDefinerFor(client, userId, () => client.query(
           `select steward_private.check_batch_expiry($1,'disposal',$2,null)`,
           [batch.rows[0].id, site.rows[0].id],
-        );
+        ));
         expect(true).toBe(true);
       });
     });

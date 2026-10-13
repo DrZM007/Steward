@@ -100,6 +100,38 @@ export async function asOwner<T>(
   }
 }
 
+/**
+ * Executes `fn` as the database owner while carrying `userId`'s identity.
+ *
+ * This is the context in which a security definer function runs the internal
+ * helpers it calls: the owner's privileges, the caller's auth.uid(). It lets
+ * tests exercise steward_private helpers that no client role may call
+ * directly, without widening their grants. Since 2026-10-13 that includes
+ * check_batch_expiry, next_serial_state and validate_serial_placement, which
+ * look rows up by identifier with no organisation filter and so must stay
+ * internal (20261013140000).
+ */
+export async function asDefinerFor<T>(
+  client: PoolClient,
+  userId: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const { rows } = await client.query(`select current_user as who`);
+  const previous = rows[0].who as string;
+  if (previous !== 'authenticated' && previous !== 'anon' && previous !== 'postgres') {
+    throw new Error(`asDefinerFor cannot restore an unexpected role: ${previous}`);
+  }
+  await client.query('set local role postgres');
+  await client.query(`select set_config('request.jwt.claims', $1, true)`, [
+    JSON.stringify({ sub: userId, role: 'authenticated' }),
+  ]);
+  try {
+    return await fn();
+  } finally {
+    await client.query(`set local role ${previous}`);
+  }
+}
+
 /** Executes `fn` as an unauthenticated caller holding the public anon key. */
 export async function asAnon<T>(
   client: PoolClient,
