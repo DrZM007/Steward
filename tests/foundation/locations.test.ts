@@ -561,4 +561,39 @@ describe('the system in-transit location', () => {
       });
     });
   });
+
+  it('refuses a child location under the in-transit location, however it is inserted', async () => {
+    // Task 8 (2026-10-13). create_location accepted the system in-transit
+    // location as a parent. A child of it has no site above it, and the
+    // transfer rule read a missing site as "in transit" and asked only for
+    // transfer_within_site, so a holder of manage_locations and
+    // transfer_within_site moved stock from one site, through such a child, to
+    // another without transfer_between_sites. A trigger now refuses the shape
+    // on every path, the owner's included.
+    await withRollback(async (client) => {
+      const { orgId, userId } = await seedWith(client, ['manage_locations']);
+      const transit = (await client.query(
+        `select id from public.locations where org_id = $1 and kind = 'in_transit'`, [orgId],
+      )).rows[0].id;
+      await asUser(client, userId, async () => {
+        const error = await expectRejection(
+          client, `select public.create_location($1,'department','Annex')`, [transit]);
+        expect((error as Error & { code?: string }).code).toBe('42501');
+        // Positive control: a department under a site is still created.
+        const site = await client.query(`select public.create_location(null,'site','S','UTC') as id`);
+        const dept = await client.query(
+          `select public.create_location($1,'department','D') as id`, [site.rows[0].id]);
+        expect(dept.rows[0].id).toBeTruthy();
+      });
+      const direct = await expectRejection(
+        client,
+        `insert into public.locations (org_id,parent_id,kind,name,path)
+         values ($1,$2,'storage','Shelf',
+                 ((select path::text from public.locations where id = $2) || '.'
+                   || replace(gen_random_uuid()::text,'-','_'))::ltree)`,
+        [orgId, transit],
+      );
+      expect((direct as Error & { code?: string }).code).toBe('42501');
+    });
+  });
 });

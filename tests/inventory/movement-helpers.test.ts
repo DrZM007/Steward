@@ -165,12 +165,12 @@ describe('resolve_required_permission', () => {
       const b = await seedWith(client, ALL);
       let siteA = '';
       let siteB1 = '';
-      let siteB2 = '';
+      let deptB1 = '';
       await asUser(client, b.userId, async () => {
         siteB1 = (await client.query(
           `select public.create_location(null,'site','B1','Africa/Johannesburg') as id`)).rows[0].id;
-        siteB2 = (await client.query(
-          `select public.create_location(null,'site','B2','Africa/Johannesburg') as id`)).rows[0].id;
+        deptB1 = (await client.query(
+          `select public.create_location($1,'department','B1 lab') as id`, [siteB1])).rows[0].id;
       });
       await asUser(client, a.userId, async () => {
         siteA = (await client.query(
@@ -191,14 +191,45 @@ describe('resolve_required_permission', () => {
         }
       };
       await asUser(client, a.userId, async () => {
-        expect(await answer(siteB1, siteB2)).toBe(await answer(randomUUID(), randomUUID()));
+        expect(await answer(siteB1, deptB1)).toBe(await answer(randomUUID(), randomUUID()));
         expect(await answer(siteA, siteB1)).toBe(await answer(siteA, randomUUID()));
         expect(await answer(siteB1, siteA)).toBe(await answer(randomUUID(), siteA));
       });
-      // Positive control: asked by their own organisation, the same two sites
-      // ARE different sites, so the equalities above are not vacuous.
+      // Positive control: asked by their own organisation, the site and its
+      // department ARE one site, an answer the caller could only give by
+      // seeing them, so the equalities above are not vacuous.
       await asUser(client, b.userId, async () => {
-        expect(await answer(siteB1, siteB2)).toBe('key: transfer_between_sites');
+        expect(await answer(siteB1, deptB1)).toBe('key: transfer_within_site');
+      });
+    });
+  });
+
+  it('treats a transfer endpoint with no site as another site unless it is the in-transit location', async () => {
+    // Task 8 (2026-10-13). A missing site used to mean "in transit" whatever
+    // the location was, so any location outside every site (a child of the
+    // in-transit location was one a client could create) turned a cross-site
+    // transfer into two within-site ones. Only the organisation's in-transit
+    // location itself earns the fallback now; any other endpoint without a
+    // site needs transfer_between_sites, failing closed.
+    await withRollback(async (client) => {
+      const { orgId, userId } = await seedWith(client, ALL);
+      let siteId = '';
+      await asUser(client, userId, async () => {
+        siteId = (await client.query(
+          `select public.create_location(null,'site','S','Africa/Johannesburg') as id`)).rows[0].id;
+      });
+      const transit = (await client.query(
+        `select id from public.locations where org_id = $1 and kind = 'in_transit'`, [orgId],
+      )).rows[0].id;
+      await asUser(client, userId, async () => {
+        const key = async (from: string, to: string) => (await client.query(
+          `select steward_private.resolve_required_permission('transfer_out',$1,$2) as k`,
+          [from, to])).rows[0].k;
+        // The fallback the in-transit location needs is kept.
+        expect(await key(siteId, transit)).toBe('transfer_within_site');
+        expect(await key(transit, siteId)).toBe('transfer_within_site');
+        expect(await key(siteId, randomUUID())).toBe('transfer_between_sites');
+        expect(await key(randomUUID(), siteId)).toBe('transfer_between_sites');
       });
     });
   });
