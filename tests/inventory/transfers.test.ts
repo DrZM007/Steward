@@ -1052,3 +1052,157 @@ describe('transfers under concurrency', () => {
     }
   });
 });
+
+// Same-key retries racing an in-flight transfer call. A separate fixed
+// organisation from the receipt race above: these runs raise discrepancy rows,
+// which are append-only, so their transfers can never be deleted. Nothing here
+// is deleted; each run makes fresh transfers from idempotent fixtures.
+const REPLAY_RACE_ORG_ID = '00000000-0000-4000-8000-0000000071f8';
+const REPLAY_RACE_USER_ID = '00000000-0000-4000-8000-0000000071f9';
+
+describe('transfer replays under concurrency', () => {
+  it('applies a key retried while its first call is in flight once, whichever transfer function retries it', async () => {
+    // Task 8 (2026-10-13), found by the concurrency review and confirmed in the
+    // code. receive_transfer, cancel_transfer and write_off_transfer looked for
+    // a replay BEFORE locking the transfer row. A retry with the same key that
+    // arrived while the first call was still in flight passed the replay check,
+    // waited on the lock, and then booked the transfer a second time, while
+    // record_movement_impl quietly returned the first call's leg: a 3-unit
+    // receipt counted as 6 with two discrepancy rows, or a cancel or write-off
+    // that closed the transfer with no ledger leg at all. The ledger stayed
+    // right, so reconciliation could not see it. An ordinary retry after a
+    // dropped connection reproduced it: the pooler keeps the orphaned call
+    // running.
+    const orgId = REPLAY_RACE_ORG_ID;
+    const claims = JSON.stringify({ sub: REPLAY_RACE_USER_ID, role: 'authenticated' });
+    const setup = await pool.connect();
+    const asCaller = async (cx: PoolClient) => {
+      await cx.query('begin');
+      await cx.query('set local role authenticated');
+      await cx.query(`select set_config('request.jwt.claims',$1,true)`, [claims]);
+    };
+    try {
+      await setup.query(
+        `insert into public.organisations (id,name) values ($1,'Transfer replay race harness')
+         on conflict (id) do nothing`, [orgId]);
+      await setup.query(
+        `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)
+         on conflict do nothing`, [orgId, REPLAY_RACE_USER_ID]);
+      let role = await setup.query(
+        `select id from public.roles where org_id = $1 and name = 'Seeded'`, [orgId]);
+      if (role.rowCount === 0) {
+        role = await setup.query(
+          `insert into public.roles (org_id,name,permissions)
+           values ($1,'Seeded',$2::public.permission_key[]) returning id`, [orgId, ALL]);
+      }
+      await setup.query(
+        `insert into public.role_assignments (org_id,user_id,role_id)
+         select $1,$2,$3
+         where not exists (select 1 from public.role_assignments
+                           where org_id = $1 and user_id = $2 and role_id = $3)`,
+        [orgId, REPLAY_RACE_USER_ID, role.rows[0].id]);
+
+      await asCaller(setup);
+      let item = await setup.query(
+        `select id from public.items where org_id = $1 and code = 'REPLAY-T'`, [orgId]);
+      let site = await setup.query(
+        `select id from public.locations where org_id = $1 and name = 'Replay site'`, [orgId]);
+      let dept = await setup.query(
+        `select id from public.locations where org_id = $1 and name = 'Replay dept'`, [orgId]);
+      if (item.rowCount === 0) {
+        const unit = await setup.query(`select public.create_unit_of_measure('U-REPLAY-T','Unit') as id`);
+        item = await setup.query(
+          `select public.create_item('REPLAY-T','Item',null,null,$1,'quantity') as id`, [unit.rows[0].id]);
+        site = await setup.query(
+          `select public.create_location(null,'site','Replay site','Africa/Johannesburg') as id`);
+        dept = await setup.query(
+          `select public.create_location($1,'department','Replay dept') as id`, [site.rows[0].id]);
+      }
+      const itemId = item.rows[0].id as string;
+      const siteId = site.rows[0].id as string;
+      const deptId = dept.rows[0].id as string;
+      await setup.query(
+        `select public.record_movement($1,null,$2,30,'receipt','purchase',null,null,$3)`,
+        [itemId, siteId, randomUUID()]);
+      const transfers: string[] = [];
+      for (let i = 0; i < 3; i += 1) {
+        const t = await setup.query(
+          `select public.dispatch_transfer($1,$2,$3,10,'transfer',null,null,$4) as id`,
+          [itemId, siteId, deptId, randomUUID()]);
+        transfers.push(t.rows[0].id as string);
+      }
+      await setup.query('commit');
+
+      // A receives 3 of 10 with key K and holds the transfer row; B retries K
+      // through the given function and blocks; A commits; then B proceeds.
+      const race = async (transferId: string, retry: string) => {
+        const key = randomUUID();
+        const a = await pool.connect();
+        const b = await pool.connect();
+        try {
+          await asCaller(a);
+          await asCaller(b);
+          const bPid = (await b.query('select pg_backend_pid() as pid')).rows[0].pid as number;
+          const first = await a.query(
+            `select public.receive_transfer($1,3,$2,'short delivery') as id`, [transferId, key]);
+          const second = b.query(retry, [transferId, key]).then(
+            (r) => ({ id: Object.values(r.rows[0])[0] as string, error: '' }),
+            (e: Error) => ({ id: '', error: `${codeOf(e)} ${e.message}` }));
+          // Commit A only once B is waiting on a lock. Otherwise B may run after
+          // A's commit, find an honest replay, and pass for the wrong reason.
+          let waited = false;
+          for (let i = 0; i < 50 && !waited; i += 1) {
+            const w = await setup.query(
+              `select wait_event_type from pg_stat_activity where pid = $1`, [bPid]);
+            waited = w.rows[0]?.wait_event_type === 'Lock';
+            if (!waited) await new Promise((r) => setTimeout(r, 100));
+          }
+          expect(waited).toBe(true);
+          await a.query('commit');
+          const outcome = await second;
+          await b.query(outcome.error ? 'rollback' : 'commit');
+          return { firstId: first.rows[0].id as string, ...outcome };
+        } finally {
+          a.release();
+          b.release();
+        }
+      };
+      const stateOf = async (transferId: string) => {
+        const t = await setup.query(
+          `select status::text,
+                  quantity_received::float8 as received,
+                  quantity_returned::float8 as returned,
+                  quantity_written_off::float8 as written_off,
+                  (select count(*)::int from public.transfer_discrepancies d
+                    where d.transfer_id = t.id) as discrepancies,
+                  (select count(*)::int from public.stock_movements m
+                    where m.operation_id = t.id) as legs
+             from public.transfers t where t.id = $1`, [transferId]);
+        return t.rows[0];
+      };
+      const partReceived = {
+        status: 'part_received', received: 3, returned: 0, written_off: 0, discrepancies: 1, legs: 2,
+      };
+
+      // The same receipt retried: the replay of the first, applied once.
+      const receipt = await race(transfers[0],
+        `select public.receive_transfer($1,3,$2,'short delivery') as id`);
+      expect(receipt.error).toBe('');
+      expect(receipt.id).toBe(receipt.firstId);
+      expect(await stateOf(transfers[0])).toEqual(partReceived);
+
+      // The receipt's key reused by a cancellation, then by a write-off:
+      // refused as a different operation, and the transfer is untouched.
+      const cancel = await race(transfers[1], `select public.cancel_transfer($1,'retry',$2) as id`);
+      expect(cancel.error).toMatch(/^22023 idempotency key already used for a different operation/);
+      expect(await stateOf(transfers[1])).toEqual(partReceived);
+      const writeOff = await race(transfers[2],
+        `select public.write_off_transfer($1,'discarded',$2) as id`);
+      expect(writeOff.error).toMatch(/^22023 idempotency key already used for a different operation/);
+      expect(await stateOf(transfers[2])).toEqual(partReceived);
+    } finally {
+      await setup.query('rollback').catch(() => {});
+      setup.release();
+    }
+  });
+});
