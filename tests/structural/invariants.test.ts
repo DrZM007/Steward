@@ -237,6 +237,32 @@ describe('structural invariants', () => {
             raise exception 'not permitted'; end if;
         end; $fn$;
       `);
+      // Task 7 (W2) controls. A violation whose key is a VARIABLE, the shape of
+      // every call in the functions that move stock, which the literal-only
+      // pattern could not see.
+      await client.query(`
+        create function pg_temp._ordering_probe_bad_var(p_location_id uuid) returns void
+        language plpgsql security definer set search_path = '' as $fn$
+        declare v_org_id uuid; v_key public.permission_key := 'issue_stock'; begin
+          v_org_id := steward_private.current_org_id();
+          if not steward_private.has_permission(v_key, p_location_id) then
+            raise exception 'not permitted'; end if;
+          if not exists (select 1 from public.locations l
+                         where l.id = p_location_id and l.org_id = v_org_id) then
+            raise exception 'not found'; end if;
+        end; $fn$;
+      `);
+      // And a resource handed to the grant with no resource check at all, which
+      // the gate previously let through: it only compared positions when it
+      // found a check.
+      await client.query(`
+        create function pg_temp._ordering_probe_missing(p_location_id uuid) returns void
+        language plpgsql security definer set search_path = '' as $fn$
+        begin
+          if not steward_private.has_permission('manage_locations', p_location_id) then
+            raise exception 'not permitted'; end if;
+        end; $fn$;
+      `);
 
       const { rows } = await client.query(`
         select n.nspname, p.proname, pg_get_functiondef(p.oid) as body
@@ -256,9 +282,15 @@ describe('structural invariants', () => {
       // lookahead: `\s*` backtracks past the whitespace and a lookahead then
       // succeeds against " null)", which silently spared five correct
       // functions in an earlier attempt at this gate.
-      const GRANT_CALL = /has_permission\s*\(\s*'[^']*'\s*,\s*([^)\s]+)\s*\)/g;
+      //
+      // The KEY may be a literal or an identifier since Task 7 (W2). The
+      // literal-only pattern never matched has_permission(v_key, ...), so
+      // record_movement_impl, reverse_movement, dispatch_transfer,
+      // receive_transfer and cancel_transfer had never been examined.
+      const GRANT_CALL = /has_permission\s*\(\s*(?:'[^']*'|[a-z_][a-z0-9_.]*)\s*,\s*([^)\s]+)\s*\)/g;
 
       const flagged: string[] = [];
+      const examined: string[] = [];
       for (const fn of rows as Array<{ proname: string; body: string }>) {
         let firstScoped = -1;
         for (const m of fn.body.matchAll(GRANT_CALL)) {
@@ -268,13 +300,24 @@ describe('structural invariants', () => {
           }
         }
         if (firstScoped < 0) continue;
+        examined.push(fn.proname);
+        // No resource check at all is a violation too (Task 7): previously a
+        // missing check passed, because positions were compared only when a
+        // check was found.
         const r = fn.body.match(RESOURCE);
-        if (r && (r.index ?? 0) > firstScoped) flagged.push(fn.proname);
+        if (!r || (r.index ?? 0) > firstScoped) flagged.push(fn.proname);
       }
 
       // The gate must demonstrate it works before its verdict counts.
       expect(flagged).toContain('_ordering_probe_bad');
+      expect(flagged).toContain('_ordering_probe_bad_var');
+      expect(flagged).toContain('_ordering_probe_missing');
       expect(flagged).not.toContain('_ordering_probe_good');
+      // Coverage: the functions that move stock must actually be examined.
+      expect(examined).toEqual(expect.arrayContaining([
+        'record_movement_impl', 'reverse_movement',
+        'dispatch_transfer', 'receive_transfer', 'cancel_transfer', 'write_off_transfer',
+      ]));
 
       expect(flagged.filter((n) => !n.startsWith('_ordering_probe'))).toEqual([]);
     });
