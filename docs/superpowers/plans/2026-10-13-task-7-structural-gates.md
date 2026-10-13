@@ -4,7 +4,12 @@
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
 **Status:** **approved as written** 2026-10-13 (Q2: freeze the 29 uncommented functions, do not
-backfill). Facts below were read from the live catalogue on 2026-10-13, read-only.
+backfill). **In progress at the 13:05 handoff:** W3 (`229db4b`), W1 and W6 (`8f18131`), W2
+(`ab957d2`) and W5 (`b03a205`) done; W4 staged in `2026-10-13-task-7-w4-staged.md`; its audit
+found three client-callable helpers reading other organisations' rows, fixed in migration
+`20261013140000`. The split of the 29 is 14 public and 15 `steward_private`, not as written in
+F5 below. Results to be written when W4 lands. Facts below were read from the live catalogue on
+2026-10-13, read-only.
 **Date:** 2026-10-13
 **Authority:** inventory core plan, Task 7 (`docs/superpowers/plans/2026-08-20-steward-inventory-core.md`);
 platform design §10.4; standing rules 4 ("a check reporting an absence must first prove it can

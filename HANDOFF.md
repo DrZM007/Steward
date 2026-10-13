@@ -7,7 +7,222 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-13 12:25 SAST — Task 6 (transfers) built, the security fix first
+## START HERE — 2026-10-13 13:05 SAST — Task 7 nearly done, a second security fix, handoff to Part 3
+
+Session: "Steward — Part 2: D2 index measurement" (Claude Code, Code tab), continuing from the
+12:25 entry below after the author's "push, planj 7 and 8", the four plan answers, and "keep
+going". It hands over to a new session titled "Steward — Part 3: Task 7 W4, then Task 8". Both
+sit in the "Steward" sidebar group; neither is pinned. Read this entry, then the 12:25 and
+10:10 entries below, then `docs/superpowers/plans/2026-10-13-task-7-structural-gates.md`,
+`docs/superpowers/plans/2026-10-13-task-7-w4-staged.md` and
+`docs/superpowers/plans/2026-10-13-task-8-adversarial-pass.md`.
+
+### 1. Where things stand
+
+Task 6 is done and pushed. **Task 7 is five-sixths done**: work items W3, W1, W6, W2 and W5 are
+committed. W4 (the scope-violation waivers as checked claims) is written but staged in a docs
+file, not applied. **Task 7's audit found a second live security defect**: three
+client-callable movement helpers read another organisation's rows. It was reproduced, fixed by
+revoking client execute (migration `20261013140000`, **applied to steward-dev**), and covered by
+tests. **The full suite passed, 386/386, and the fix is committed alone as `e7fe719`.**
+**Task 8 has not started.** Its plan is approved, but drafting its automated cross-tenant probe script was
+stopped by the session's safety classifier, so axis A needs the author's decision (§7).
+
+State, verified 2026-10-13 13:20 SAST:
+
+- Branch `master`. Since the last push: `b215af8` (the approved Task 7 and 8 plans),
+  `229db4b` (W3), `8f18131` (W1+W6), `ab957d2` (W2), `b03a205` (W5), `e7fe719` (the helper
+  security fix, alone), and the docs commit carrying this entry. **All are pushed with this
+  handoff**; the finish message records the final hash. The six earlier Task 6 commits were
+  pushed at the start of this stretch.
+- **Live database: 57 migrations**, 57 files (`20261013140000` is the newest). Database 16 MB.
+- **Full suite: 386/386 across 28 files**, 1,153 s, run after the helper fix and before its
+  commit. That is 383 at Task 6, plus the W5 gate and the two new `ledger-integrity` tests.
+- Structural suite: 17 gates in `invariants.test.ts`, all passing.
+- Nothing is running. W4 is staged in a docs file, not applied.
+
+### 2. What this session did since the 12:25 entry, in order
+
+1. **Pushed** the six Task 6 commits (`2b0111d` to `029e4a0`) on "push": secrets scan with a
+   positive control on `.env`, anonymous 404 on the repo against a public control's 200.
+2. **Researched and wrote the Task 7 and Task 8 plans** (`b215af8`), approved through four
+   questions: Task 7 as written; freeze the 29 uncommented functions (no backfill); Task 8 with
+   parallel fresh-eyes subagents; decide in Task 8's results whether the cross-tenant probe
+   becomes a standing test.
+3. **Task 7 W3** (`229db4b`): the TRUNCATE gate is derived from the catalogue (any table with a
+   row-level `reject_mutation` trigger needs a TRUNCATE trigger), floor 4, negative control.
+   The maintained list it replaced had never named `unit_conversions`.
+4. **Task 7 W1 and W6** (`8f18131`): ten catalogue gates each got one query text, a coverage
+   floor from today's counts, and a negative control (a violating object created inside the
+   rolled-back transaction, which the query must flag exactly). **Blind spot found and closed**:
+   three table gates read `information_schema.role_table_grants` filtered on `'anon'`,
+   `'authenticated'` or `'public'`. That view lists only direct grants and writes PUBLIC in
+   capitals, so a grant to PUBLIC (inherited by every client role) was invisible. They now use
+   `has_table_privilege`. The grant, RLS, timestamp and uniqueness gates now span
+   `steward_private` too.
+5. **Task 7 W2** (`ab957d2`): the ordering gate now matches a literal or an identifier as the
+   permission key. It had never examined `record_movement_impl`, `reverse_movement` or the four
+   transfer functions, which all pass the key as a variable. **Second hole found and closed**: a
+   function handing a resource to the grant with no resource check at all was passing, because
+   positions were compared only when a check was found. Two new probes prove both cases; all
+   six stock-moving functions pass.
+6. **Task 7 W5** (`b03a205`): every definer function must carry a `comment on function`; the 29
+   without one are frozen in a list that may only shrink (a stale entry fails the gate).
+7. **Task 7 W4, the audit** (staged, not applied): every one of the 46 scope-violation entries
+   was matched to a real test title, or to a catalogue-checkable claim. The audit found:
+   - **The security defect** (item 8 below).
+   - Four coverage gaps, none a leak: `issue_stock_fefo` (no cross-organisation test of its
+     own), `resolve_required_permission` (no "foreign answers like absent" test; probed, no
+     leak), `is_member_of` (never called directly in any test), and `apply_holding_delta`,
+     `validate_item_attributes`, `validate_page_limit` (internal, with no test pinning it).
+     The gap tests and the new gate are written verbatim in
+     `docs/superpowers/plans/2026-10-13-task-7-w4-staged.md`.
+8. **Security fix, test-first** (committed alone as `e7fe719` after the full suite passed,
+   386/386): `check_batch_expiry`,
+   `next_serial_state` and `validate_serial_placement` were granted to `authenticated` since D7
+   (20260820300000) on the argument that they "reveal nothing a caller could not already
+   reach". They look rows up by identifier with no organisation filter, trusting their caller.
+   **Reproduced live, rolled back, each against a random-uuid control**, by a member of another
+   organisation holding no permissions:
+   - `check_batch_expiry` returned the victim batch's expiry date in its error
+     (`batch expired on 2021-03-14`), where a random id returned nothing;
+   - `next_serial_state` returned a victim movement's prior serial state (`issued`, against
+     `held` for a random id);
+   - `validate_serial_placement` answered whether a victim serial was held at a given location,
+     and whether it was held anywhere.
+   `resolve_required_permission` was probed too and does not leak (it resolves sites through
+   `site_of`, which is organisation-scoped). Fix: revoke execute from `public`, `anon` and
+   `authenticated` on the three. Clients never need them, and `record_movement_impl` calls them
+   as the owner. Their comments were extended (generated from the live comments, never
+   retyped) with the reason. Tests: "keeps the movement helpers that read rows by id away from
+   every client role" and "cannot read another organisation batch expiry through
+   check_batch_expiry", both red before (the second received the expiry message, 22023) and
+   green after. `movement-helpers.test.ts` now calls the helpers through
+   `asDefinerFor(client, userId, fn)`: the owner's role with the user's identity, the context a
+   definer function gives them.
+9. **Task 8's probe script**: drafting `scripts/probe-cross-tenant.cjs` (axis A) in the
+   scratchpad was **stopped by the session's safety classifier** before it was written. Nothing
+   of it exists. This session was instructed not to produce that content again, and did not.
+
+Things that went wrong, recorded so they are not repeated:
+
+- Two Bash heredocs swallowed a backslash in JavaScript regular expressions (`\\(` arrived as
+  `\(`), the trap the 10-06 handoff warned about. Files written with the Write tool were fine.
+- My Task 7 plan said the 29 uncommented functions split 15 public and 14 private; the real
+  split is 14 public and 15 `steward_private`. The gate's list is correct.
+- A JavaScript string with doubled SQL quotes inside single quotes broke the comment
+  generator once; fixed by using double-quoted JS strings.
+
+### 3. Decisions, each with its reason
+
+- **W4 waivers take one of four forms** (cited test; not client-callable, checked against the
+  catalogue; no entity identifier, checked by "takes no uuid parameter"; argued, plus the test
+  pinning the argument). Mine, within the approved plan. Reason: a waiver is only as strong as
+  the probe behind it (standing rule 5), so every claim that the catalogue can check is
+  checked there, not only cited.
+- **The helper leak was fixed by revoking client execute, not by adding organisation filters.**
+  Mine. Reason: "removing a dangerous parameter beats validating it", and no client needs the
+  helpers. It costs nothing at run time, where filters would have added a `current_org_id()`
+  call to each helper on the movement hot path. Rules out client-side testing of the helpers
+  directly; `asDefinerFor` replaces it.
+- **The security fix ships alone**, its own migration and commit (standing rule 10), and only
+  after a full suite (386/386, then `e7fe719`).
+- **W4 was staged in a docs file rather than applied** because the full suite validating the
+  security fix was running, and a running suite reads each test file when it reaches it
+  (Observation 122). The handoff request came before W4 could be applied and run.
+- **The 29 uncommented definer functions are frozen, not backfilled.** The author's answer.
+- **Task 8 runs after Task 7** with fresh-eyes subagents for axes A–D. The author's answers.
+- **`write_audit` stays client-callable for now**, recorded in W4 as "argued" (it derives the
+  organisation and actor, so an entry can only land in the caller's own organisation,
+  attributed to the caller). Whether clients should write audit entries at all is a question
+  for Task 8, not a Task 7 change.
+
+### 4. Options considered and rejected
+
+- Organisation filters inside the three helpers instead of the revoke (above).
+- Backfilling the 29 comments now (the author chose the freeze).
+- Re-attempting the cross-tenant probe script in any form after the classifier stopped it.
+- Applying W4 while the suite ran.
+
+### 5. Minor details
+
+- Coverage floors set from 2026-10-13 counts: 61 functions in our schemas, 58 definer
+  functions, 21 tables (20 public, 1 private), 19 org-scoped tables, 25 timestamptz columns, 16
+  unique constraints, 15 authenticated SELECT grants, 46 definer functions with arguments, 22
+  using `has_permission`.
+- Negative-control objects are all named `t7_*_probe`, created and rolled back inside the gate.
+  The ordering gate's probes live in `pg_temp` as `_ordering_probe_*`.
+- Supabase's `ensure_rls` event trigger enables RLS on every new table, so the RLS gate's probe
+  disables it explicitly. The controls also confirmed that new tables get no default client
+  privileges.
+- `rls_auto_enable` (Supabase's event-trigger function in public) is excluded from the comment
+  gate by name.
+- Two weak spots noticed for Task 8, not changed: `select_batches_fefo`'s cross-organisation
+  test accepts `/not found|insufficient/`, and an "insufficient" answer for a foreign location
+  would itself be an oracle; and `site_timezone` returns `'UTC'` for an absent location but
+  raises for a foreign one, an existence oracle on location ids that was a deliberate choice in
+  20260820250000.
+- `asDefinerFor` lives in `tests/helpers/db.ts` and restores the previous role.
+- `information_schema.role_table_grants` spells PUBLIC in capitals and lists direct grants
+  only; prefer `has_table_privilege` for any client-access question.
+
+### 6. The author's words that matter
+
+"push, planj 7 and 8"; the four answers ("Approve as written", "Freeze now", "Approve, parallel
+subagents", "Decide in the results"); "keep going"; "prep handoff".
+
+### 7. Open questions and decisions awaiting the author
+
+1. **Task 8 axis A.** The automated cross-tenant probe could not be drafted in this session
+   (safety classifier). Options for the author: have it written in a session where it is
+   permitted, write it themselves, or drop axis A's automation and rely on W4's per-function
+   cross-organisation tests plus the subagent reviews.
+2. None on pushing: everything up to this entry is pushed with the handoff.
+3. **`write_audit` client access**: a Task 8 question (§3).
+4. Unchanged: the product name, duplicate Observation 82, the optional D2 follow-ups, the
+   project record §10 items.
+
+### 8. Next steps, in order
+
+1. **Confirm the state**: `e7fe719` and the handoff docs commit on `origin/master`; live
+   `schema_migrations` 57, with 57 files.
+2. **Apply Task 7 W4** from `docs/superpowers/plans/2026-10-13-task-7-w4-staged.md`, following
+   its four numbered steps (gap tests first; the falseClaims negative control is still to
+   write). Then the full suite, and commit.
+3. **Write Task 7's results** into its plan (§9-style: what each W found, the two blind spots,
+   the security fix, the corrected 14/15 split), update HANDOFF.md, ask before pushing.
+4. **Task 8**, once the author decides axis A (§7.1).
+
+### 9. Do-not-touch list
+
+As in the entries below, plus:
+
+- Never re-grant `check_batch_expiry`, `next_serial_state` or `validate_serial_placement` to a
+  client role; test them through `asDefinerFor`.
+- Never edit test files or apply migrations while a suite run is in progress.
+- Do not loosen a gate's coverage floor to make it pass; investigate what disappeared.
+- The frozen comment list may only shrink.
+
+### 10. Files created or edited since the 12:25 entry
+
+- `docs/superpowers/plans/2026-10-13-task-7-structural-gates.md` (new, approved, status line).
+- `docs/superpowers/plans/2026-10-13-task-8-adversarial-pass.md` (new, approved).
+- `docs/superpowers/plans/2026-10-13-task-7-w4-staged.md` (new, the staged W4 work).
+- `tests/structural/invariants.test.ts` (W3, W1, W6, W2, W5).
+- `supabase/migrations/20261013140000_internal_movement_helpers.sql` (new, applied).
+- `tests/helpers/db.ts` (`asDefinerFor`), `tests/inventory/ledger-integrity.test.ts` (two
+  tests), `tests/inventory/movement-helpers.test.ts` (five calls).
+- This file.
+
+### 11. Memory and docs updated
+
+Memory: `steward-project.md` (state at this handoff), `steward-security-lessons.md` (a helper
+granted for testability must not read rows by identifier without an organisation filter). The
+skill observation log has Observation 122 from earlier today; nothing new since.
+
+---
+
+## 2026-10-13 12:25 SAST — Task 6 (transfers) built, the security fix first
 
 Session: "Steward — Part 2: D2 index measurement", continued after the author approved the Task
 6 plan. Read this entry, then the plan's §9
@@ -1033,8 +1248,8 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-13 12:25 (dated entry: Task 6 built, the security fix first;
-counts re-verified against the live database). Header kept in
+**Handoff updated:** 2026-10-13 13:05 (dated entry: Task 7 nearly done, a second security fix,
+handoff to Part 3). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -1612,10 +1827,13 @@ reasoning behind the remaining items.
 2026-09-15, D6 done 2026-10-01, D3 closed 2026-10-01, D8 gate and C4 done 2026-10-06, the D2
 index-selection measurement done 2026-10-12, Task 6 done 2026-10-13):
 
-1. **Task 7 (structural gates extended) and the Task 8 adversarial pass**, each planned first.
-   Task 6 is done (`docs/superpowers/plans/2026-10-13-task-6-transfers.md` §9). Task 8 should
-   start from the class of attack Task 6's research found: a rule that trusts a kind of object
-   a client can create. It should also consider a standing in-transit reconciliation function.
+1. **Finish Task 7, then Task 8.** Both plans are approved
+   (`docs/superpowers/plans/2026-10-13-task-7-structural-gates.md`,
+   `2026-10-13-task-8-adversarial-pass.md`). Task 7: W1–W3, W5 and W6 are done; W4 is staged in
+   `2026-10-13-task-7-w4-staged.md`. Task 8 should start from the class of attack Tasks 6 and 7
+   found: a rule or a helper that trusts something a client controls. It should also consider a
+   standing in-transit reconciliation function. Its automated cross-tenant probe needs the
+   author's decision first (see the START HERE entry, §7).
 2. **Optional, each its own plan:** the remaining follow-ups in §8.7 of
    `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md` (the tracking-mode
    trigger fix was done 2026-10-13). Location-history indexing should be decided before the
