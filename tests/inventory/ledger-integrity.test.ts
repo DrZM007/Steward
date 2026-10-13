@@ -132,10 +132,25 @@ describe('a serial exists in exactly one location', () => {
           `select public.record_movement($1,null,$2,1,'receipt','purchase',null,$3,$4)`,
           [ctx.itemId, ctx.siteA, ctx.serialId, randomUUID()],
         );
-        await client.query(
-          `select public.record_movement($1,$2,$3,1,'transfer_out','transfer',null,$4,$5)`,
+        // Through the transfer state machine since Task 6: record_movement no
+        // longer writes transfers.
+        const t = await client.query(
+          `select public.dispatch_transfer($1,$2,$3,1,'transfer',null,$4,$5) as id`,
           [ctx.itemId, ctx.siteA, ctx.siteB, ctx.serialId, randomUUID()],
         );
+        // In transit, the serial is still in exactly one place.
+        const inTransit = await asOwner(client, async () => {
+          const { rows: r } = await client.query(
+            `select count(*)::int as n from public.stock_holdings where serial_id = $1`,
+            [ctx.serialId],
+          );
+          return r[0].n as number;
+        });
+        expect(inTransit).toBe(1);
+        await client.query(`select public.receive_transfer($1,1,$2)`, [
+          t.rows[0].id,
+          randomUUID(),
+        ]);
         const rows = await asOwner(client, async () => {
           const { rows: r } = await client.query(
             `select location_id, count(*) over ()::int as n

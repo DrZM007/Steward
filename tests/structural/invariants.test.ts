@@ -585,6 +585,17 @@ describe('structural invariants', () => {
         'apply_holding_delta',
         'assign_role',
         'begin_owner_elevation',
+        // Task 6 transfer write functions (20261013131000). Cross-scope coverage
+        // in tests/inventory/transfers.test.ts:
+        //   cancel_transfer, receive_transfer, write_off_transfer
+        //       — "refuses another organisation transfer to every transfer
+        //         function, as it refuses an absent one" (foreign and absent ids
+        //         must produce the same message, the oracle case).
+        //   dispatch_transfer
+        //       — "refuses a destination belonging to another organisation at
+        //         dispatch". Item, batch and serial are re-validated by
+        //         record_movement_impl, covered as for record_movement.
+        'cancel_transfer',
         // The D7 movement helpers (20260820300000). Each is a pure decision
         // over values the caller already supplied, or an org-scoped lookup
         // through site_timezone; none reveals anything a caller could not
@@ -611,6 +622,7 @@ describe('structural invariants', () => {
         'create_unit_of_measure',
         'deactivate_item',
         'define_item_attribute',
+        'dispatch_transfer',
         'has_permission',
         'is_elevated_for',
         'is_member_of',
@@ -668,6 +680,7 @@ describe('structural invariants', () => {
         // reactivate_serial — "will not reactivate another organisation's
         //                      serial", in tests/inventory/serial-lifecycle.test.ts
         'reactivate_serial',
+        'receive_transfer',
         'reconcile_holdings',
         // reconcile_holdings_full — whole-organisation scan, NOT granted to
         //   any client role. Asserted by "reconcile_holdings_full is not
@@ -706,6 +719,7 @@ describe('structural invariants', () => {
         'validate_page_limit',
         'validate_serial_placement',
         'write_audit',
+        'write_off_transfer',
       ];
       expect(rows.map((r) => r.proname)).toEqual(covered);
     });

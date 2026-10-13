@@ -316,9 +316,14 @@ describe('expiry on issue', () => {
           `select public.record_movement($1,null,$2,10,'receipt','purchase',$3,null,$4)`,
           [item, site, batch.rows[0].id, randomUUID()],
         );
-        const { rows } = await client.query(
-          `select public.record_movement($1,$2,$3,10,'transfer_out','transfer',$4,null,$5) as id`,
+        // Through the transfer state machine since Task 6.
+        const t = await client.query(
+          `select public.dispatch_transfer($1,$2,$3,10,'transfer',$4,null,$5) as id`,
           [item, site, quarantine.rows[0].id, batch.rows[0].id, randomUUID()],
+        );
+        const { rows } = await client.query(
+          `select public.receive_transfer($1,10,$2) as id`,
+          [t.rows[0].id, randomUUID()],
         );
         expect(rows[0].id).toBeTruthy();
       });
@@ -446,10 +451,10 @@ describe('in-transit is reachable only through a transfer', () => {
           [item, deptA, randomUUID()],
         );
 
-        // Control: the direct cross-site transfer is refused for want of the key.
+        // Control: the legitimate cross-site route is refused for want of the key.
         const direct = await expectRejection(
           client,
-          `select public.record_movement($1,$2,$3,10,'transfer_out','transfer',null,null,$4)`,
+          `select public.dispatch_transfer($1,$2,$3,10,'transfer',null,null,$4)`,
           [item, deptA, deptB, randomUUID()],
         );
         expect(direct.message).toMatch(/transfer_between_sites/);
@@ -465,8 +470,9 @@ describe('in-transit is reachable only through a transfer', () => {
           `select public.record_movement($1,$2,$3,10,'transfer_out','transfer',null,null,$4)`,
           [item, deptA, transit, randomUUID()],
         );
+        // Since Task 6 the transfer-type rule refuses this before the in-transit
+        // rule is reached; either way the route is closed.
         expect((viaTransit as Error & { code?: string }).code).toBe('42501');
-        expect(viaTransit.message).toMatch(/in-transit/);
       });
       const { rows } = await client.query(
         `select coalesce(sum(quantity), 0)::int as held from public.stock_holdings
@@ -481,9 +487,11 @@ describe('in-transit is reachable only through a transfer', () => {
 });
 
 describe('transfers', () => {
-  it('refuses a one-sided transfer', async () => {
+  it('refuses a transfer written through record_movement, one-sided or not', async () => {
     // Shipped reachable in Task 5 before the transfer state machine existed,
     // so stock could leave a source with no in-transit holding and vanish.
+    // Since Task 6 no transfer is written through record_movement at all: the
+    // one-sided case is refused by the same rule, before the shape check.
     await withRollback(async (client) => {
       const { userId } = await seedWith(client, ALL);
       await asUser(client, userId, async () => {
@@ -498,7 +506,8 @@ describe('transfers', () => {
           `select public.record_movement($1,$2,null,5,'transfer_out','transfer',null,null,$3)`,
           [item, site, randomUUID()],
         );
-        expect(error.message).toMatch(/both a source and a destination|two-sided/i);
+        expect((error as Error & { code?: string }).code).toBe('42501');
+        expect(error.message).toMatch(/dispatch_transfer/);
       });
     });
   });
@@ -522,9 +531,10 @@ describe('transfers', () => {
         );
         const error = await expectRejection(
           client,
-          `select public.record_movement($1,$2,$3,5,'transfer_out','transfer',null,null,$4)`,
+          `select public.dispatch_transfer($1,$2,$3,5,'transfer',null,null,$4)`,
           [item, siteA, siteB, randomUUID()],
         );
+        expect((error as Error & { code?: string }).code).toBe('42501');
         expect(error.message).toMatch(/transfer_between_sites/i);
       });
     });
@@ -542,7 +552,7 @@ describe('transfers', () => {
           [item, siteA, randomUUID()],
         );
         const { rows } = await client.query(
-          `select public.record_movement($1,$2,$3,5,'transfer_out','transfer',null,null,$4) as id`,
+          `select public.dispatch_transfer($1,$2,$3,5,'transfer',null,null,$4) as id`,
           [item, siteA, siteB, randomUUID()],
         );
         expect(rows[0].id).toBeTruthy();
@@ -568,7 +578,7 @@ describe('transfers', () => {
           [item, site, randomUUID()],
         );
         const { rows } = await client.query(
-          `select public.record_movement($1,$2,$3,5,'transfer_out','transfer',null,null,$4) as id`,
+          `select public.dispatch_transfer($1,$2,$3,5,'transfer',null,null,$4) as id`,
           [item, site, lab.rows[0].id, randomUUID()],
         );
         expect(rows[0].id).toBeTruthy();
