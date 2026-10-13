@@ -489,3 +489,76 @@ describe('locations', () => {
     });
   });
 });
+
+describe('the system in-transit location', () => {
+  // Task 6 Phase 1 (docs/superpowers/plans/2026-10-13-task-6-transfers.md §4.1).
+
+  it('is created with every new organisation: exactly one, a root, no timezone', async () => {
+    await withRollback(async (client) => {
+      const { orgId } = await seedWith(client, ['manage_locations']);
+      const { rows } = await client.query(
+        `select parent_id, timezone from public.locations
+          where org_id = $1 and kind = 'in_transit'`,
+        [orgId],
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].parent_id).toBeNull();
+      expect(rows[0].timezone).toBeNull();
+    });
+  });
+
+  it('refuses a second in-transit location for an organisation, however it is inserted', async () => {
+    await withRollback(async (client) => {
+      const { orgId } = await seedWith(client, ['manage_locations']);
+      // As the owner, past every function: only the index can stop this.
+      const error = await expectRejection(
+        client,
+        `insert into public.locations (org_id,parent_id,kind,name,path)
+         values ($1,null,'in_transit','Second transit',
+                 replace(gen_random_uuid()::text,'-','_')::ltree)`,
+        [orgId],
+      );
+      expect((error as Error & { code?: string }).code).toBe('23505');
+      expect(error.message).toMatch(/locations_one_in_transit_per_org/);
+    });
+  });
+
+  it('exists exactly once for every organisation already in the database', async () => {
+    await withRollback(async (client) => {
+      const { rows } = await client.query(
+        `select count(*)::int as orgs,
+                count(*) filter (
+                  where (select count(*) from public.locations l
+                          where l.org_id = o.id and l.kind = 'in_transit') <> 1
+                )::int as wrong
+           from public.organisations o`,
+      );
+      // Positive control: a backfill check over no organisations would pass vacuously.
+      expect(rows[0].orgs).toBeGreaterThan(0);
+      expect(rows[0].wrong).toBe(0);
+    });
+  });
+
+  it('is never inside a site subtree, so rollups exclude it', async () => {
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ['manage_locations']);
+      await asUser(client, userId, async () => {
+        const site = await client.query(
+          `select public.create_location(null,'site','S','UTC') as id`,
+        );
+        const { rows } = await client.query(
+          `select count(*)::int as n from public.locations l
+            where l.kind = 'in_transit'
+              and l.path <@ (select path from public.locations where id = $1)`,
+          [site.rows[0].id],
+        );
+        expect(rows[0].n).toBe(0);
+        // Positive control: the member can see their in-transit location at all.
+        const seen = await client.query(
+          `select count(*)::int as n from public.locations where kind = 'in_transit'`,
+        );
+        expect(seen.rows[0].n).toBe(1);
+      });
+    });
+  });
+});

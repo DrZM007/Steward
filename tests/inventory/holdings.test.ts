@@ -324,7 +324,12 @@ async function sweepConcurrencyOrg(client: PoolClient) {
     'roles',
     'memberships',
   ]) {
-    await client.query(`delete from public.${table} where org_id = $1`, [
+    // The organisation's system in-transit location (Task 6 Phase 1) is created
+    // once, by trigger, when the organisation row is first inserted. The row is
+    // reused, never re-inserted, so deleting the location would leave the
+    // organisation without one for good.
+    const keep = table === 'locations' ? ` and kind <> 'in_transit'` : '';
+    await client.query(`delete from public.${table} where org_id = $1${keep}`, [
       CONCURRENCY_ORG_ID,
     ]);
   }

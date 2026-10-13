@@ -137,12 +137,10 @@ describe('resolve_required_permission', () => {
         );
         siteId = site.rows[0].id;
       });
-      // in_transit is a root kind with no parent and no timezone.
+      // The organisation's system in-transit location: a root with no parent and
+      // no timezone, created with the organisation (Task 6 Phase 1).
       const transit = await client.query(
-        `insert into public.locations (org_id,parent_id,kind,name,path)
-         values ($1,null,'in_transit','In transit',
-                 replace(gen_random_uuid()::text,'-','_')::ltree)
-         returning id`,
+        `select id from public.locations where org_id = $1 and kind = 'in_transit'`,
         [orgId],
       );
       await asUser(client, userId, async () => {
@@ -185,10 +183,7 @@ describe('next_serial_state', () => {
     await withRollback(async (client) => {
       const { orgId, userId } = await seedWith(client, ALL);
       const transit = await client.query(
-        `insert into public.locations (org_id,parent_id,kind,name,path)
-         values ($1,null,'in_transit','In transit',
-                 replace(gen_random_uuid()::text,'-','_')::ltree)
-         returning id`,
+        `select id from public.locations where org_id = $1 and kind = 'in_transit'`,
         [orgId],
       );
       await asUser(client, userId, async () => {

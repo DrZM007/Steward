@@ -388,15 +388,13 @@ describe('expiry on issue', () => {
   });
 });
 
-/** An in-transit location inserted as the owner, the only way one can exist before Task 6 Phase 1. */
+/** The organisation's system in-transit location, created with it (Task 6 Phase 1). */
 async function systemTransit(client: PoolClient, orgId: string) {
   const { rows } = await client.query(
-    `insert into public.locations (org_id,parent_id,kind,name,path)
-     values ($1,null,'in_transit','In transit',
-             replace(gen_random_uuid()::text,'-','_')::ltree)
-     returning id`,
+    `select id from public.locations where org_id = $1 and kind = 'in_transit'`,
     [orgId],
   );
+  expect(rows).toHaveLength(1);
   return rows[0].id as string;
 }
 

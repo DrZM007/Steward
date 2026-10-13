@@ -224,10 +224,7 @@ describe('site_timezone and site_of are tenant-scoped', () => {
     await withRollback(async (client) => {
       const { orgId, userId } = await seedWith(client, ['manage_locations']);
       const transit = await client.query(
-        `insert into public.locations (org_id,parent_id,kind,name,path)
-         values ($1,null,'in_transit','In transit',
-                 replace(gen_random_uuid()::text,'-','_')::ltree)
-         returning id`,
+        `select id from public.locations where org_id = $1 and kind = 'in_transit'`,
         [orgId],
       );
       await asUser(client, userId, async () => {
