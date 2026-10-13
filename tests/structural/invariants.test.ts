@@ -1225,4 +1225,40 @@ describe('structural invariants', () => {
       ]);
     });
   });
+
+  it('refuses NaN in every numeric column', async () => {
+    // Task 8 (2026-10-13). numeric accepts 'NaN', and Postgres sorts NaN above
+    // every number, so a CHECK (quantity > 0) lets it through. A single NaN
+    // receipt made a holding inexhaustible and invisible to reconciliation
+    // (20261013171000). numeric(20,6) cannot hold Infinity, so NaN is the
+    // only non-number to exclude, and every numeric column must exclude it by
+    // a check constraint on that column. One query text serves the gate, its
+    // coverage floor and its negative control.
+    await withRollback(async (client) => {
+      const NUMERIC_COLUMNS = `
+        select c.relname || '.' || a.attname as col,
+               exists (
+                 select 1 from pg_constraint con
+                 where con.conrelid = c.oid and con.contype = 'c'
+                   and con.conkey = array[a.attnum]
+                   and pg_get_constraintdef(con.oid) ~ '''NaN''::numeric'
+               ) as excludes_nan
+        from pg_attribute a
+        join pg_class c on c.oid = a.attrelid
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname in ('public','steward_private')
+          and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
+          and a.atttypid = 'numeric'::regtype
+        order by 1
+      `;
+      const { rows } = await client.query(NUMERIC_COLUMNS);
+      expect(rows.length).toBeGreaterThanOrEqual(9); // 9 on 2026-10-13
+      expect(rows.filter((r) => !r.excludes_nan).map((r) => r.col)).toEqual([]);
+
+      // Negative control: a numeric column with no such check.
+      await client.query(`create table public.t8_nan_probe (org_id uuid not null, q numeric(20,6))`);
+      const { rows: caught } = await client.query(NUMERIC_COLUMNS);
+      expect(caught.filter((r) => !r.excludes_nan).map((r) => r.col)).toEqual(['t8_nan_probe.q']);
+    });
+  });
 });

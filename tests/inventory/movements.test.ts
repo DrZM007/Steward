@@ -824,3 +824,51 @@ describe('item rules that depend on the ledger', () => {
     });
   });
 });
+
+describe('quantities are numbers', () => {
+  it('refuses NaN as a quantity or a conversion factor, on every path', async () => {
+    // Task 8 (2026-10-13). numeric accepts 'NaN', and Postgres sorts NaN above
+    // every number, so `quantity <= 0` and the CHECK (quantity > 0) both let
+    // it through. One receipt of NaN made a holding NaN; issuing 10^12 from
+    // it, or dispatching 10^9, then succeeded, the NaN spread through
+    // in-transit to the destination, and reconcile_holdings saw nothing,
+    // because NaN = NaN. The ledger is append-only, so it could never have
+    // been undone. A NaN conversion factor was accepted too.
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const unit = await client.query(`select public.create_unit_of_measure('U-NAN','ml',false) as id`);
+        const box = await client.query(`select public.create_unit_of_measure('U-NAN-B','box',true) as id`);
+        const item = await client.query(
+          `select public.create_item('NAN-1','Liquid',null,null,$1,'quantity') as id`, [unit.rows[0].id]);
+        const site = await client.query(
+          `select public.create_location(null,'site','Site NAN','Africa/Johannesburg') as id`);
+        const lab = await client.query(
+          `select public.create_location($1,'department','Lab NAN') as id`, [site.rows[0].id]);
+        const [itemId, siteId, labId] = [item.rows[0].id, site.rows[0].id, lab.rows[0].id];
+        // Positive control: a fractional quantity of a non-discrete unit is fine.
+        await client.query(
+          `select public.record_movement($1,null,$2,1.5,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()]);
+        for (const [label, sql, params] of [
+          ['receipt', `select public.record_movement($1,null,$2,'NaN','receipt','purchase',null,null,$3)`,
+            [itemId, siteId, randomUUID()]],
+          ['issue', `select public.record_movement($1,$2,null,'NaN','issue','used',null,null,$3)`,
+            [itemId, siteId, randomUUID()]],
+          ['dispatch', `select public.dispatch_transfer($1,$2,$3,'NaN','transfer',null,null,$4)`,
+            [itemId, siteId, labId, randomUUID()]],
+          ['conversion factor', `select public.set_unit_conversion($1,$2,'NaN')`,
+            [unit.rows[0].id, box.rows[0].id]],
+        ] as Array<[string, string, unknown[]]>) {
+          const error = await expectRejection(client, sql, params);
+          expect(`${label}: ${(error as Error & { code?: string }).code}`).toMatch(/: (23514|22023)$/);
+        }
+      });
+      const held = await client.query(
+        `select count(*) filter (where quantity = 'NaN')::int as nan, count(*)::int as n
+           from public.stock_holdings h join public.items i on i.id = h.item_id
+          where i.code = 'NAN-1'`);
+      expect(held.rows[0]).toEqual({ nan: 0, n: 1 });
+    });
+  });
+});
