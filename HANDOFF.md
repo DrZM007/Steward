@@ -35,7 +35,7 @@ State, verified 2026-10-13 13:20 SAST:
   security fix, alone), and the docs commit carrying this entry. **All are pushed with this
   handoff**; the finish message records the final hash. The six earlier Task 6 commits were
   pushed at the start of this stretch.
-- **Live database: 57 migrations**, 57 files (`20261013140000` is the newest). Database 16 MB.
+- **Live database: 57 migrations**, 57 files (`20261013140000` is the newest). Database 17 MB.
 - **Full suite: 386/386 across 28 files**, 1,153 s, run after the helper fix and before its
   commit. That is 383 at Task 6, plus the W5 gate and the two new `ledger-integrity` tests.
 - Structural suite: 17 gates in `invariants.test.ts`, all passing.
