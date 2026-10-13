@@ -53,8 +53,9 @@ because retrofitting tenant isolation into a live system is the migration nobody
 In development; there is no user interface yet. The database is built and verified: the
 foundation (organisations, permissions, locations, audit, the platform owner tier) and the
 inventory core's items, batches, serials, units of measure, holdings, movement ledger, FEFO
-selection and keyset pagination. There are 51 migrations and 345 tests. Transfers, the
-collaboration stage (requests, approvals, notifications) and the interface are still to come.
+selection, keyset pagination, and transfers (dispatch and receipt through a system in-transit
+location). There are 56 migrations and 383 tests. The collaboration stage (requests, approvals,
+notifications) and the interface are still to come.
 A starter brand identity is in `brand/`.
 
 "Steward" is a working name. It has not been cleared as a trade mark, and a knockout search

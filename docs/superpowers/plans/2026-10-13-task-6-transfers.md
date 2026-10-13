@@ -3,8 +3,10 @@
 **Created by Dr Ziyaad Moolla.** Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
-**Status:** **awaiting approval.** Nothing built. One live security finding (§3) was
-reproduced in a rolled-back transaction and is not yet fixed.
+**Status:** **done** 2026-10-13. Approved as written (Phase 0 first and alone; direct transfers
+closed; the key at the acting endpoint; 7-day ageing default). Built in five commits with five
+migrations, `20261013100000` to `20261013131000`. The deviations from this text, each with its
+reason, are in §9.
 **Date:** 2026-10-13
 **Authority:** design spec §6.7 (transfers) and §8 (traceability); inventory core plan
 `docs/superpowers/plans/2026-08-20-steward-inventory-core.md`, Task 6.
@@ -304,9 +306,76 @@ availability, a standing in-transit reconciliation function, a setter for the th
 interface, and D8's deferred ceremony deletion. Task 7 (extended gates) runs alongside and
 Task 8 (adversarial pass) follows, with the §3 finding as one of its starting probes.
 
-## 9. Results
+## 9. Results, 2026-10-13
 
-Not yet built.
+### 9.1 What was built
+
+| Commit | Migration | What |
+|---|---|---|
+| `2b0111d` | `20261013100000_in_transit_is_system_owned` | **Phase 0, security, alone.** `create_location` refuses `in_transit`; `record_movement_impl` refuses any movement touching an in-transit location |
+| `f8c5731` | `20261013110000_system_in_transit_location` | Phase 1. One system in-transit location per organisation: partial unique index, a trigger on `organisations`, the seven existing organisations backfilled |
+| `d6787bd` | `20261013120000_transfer_tables` | Phase 2. `transfers`, `transfer_discrepancies`, `transfer_status`, `organisations.transfer_ageing_threshold`, and `list_transfers` / `list_transfer_discrepancies` |
+| `d83b5d1` | — | A test fix for a Phase 2 side effect (§9.3) |
+| `3b3d130` | `20261013130000_transfer_ledger_rules`, `20261013131000_transfer_functions` | Phase 3. The ledger rules, then dispatch, receive, cancel and write-off |
+
+Every phase was test-first. Each new test was run red against the old schema and checked to
+fail for the stated reason, then green after `db push`. The final full suite was **382 passed,
+1 failed** across 28 files (383 tests, up from 345). The failure is §9.3: fixed in `d83b5d1`
+and green when rerun on its own. 56 migrations, live and folder agree. Database 16 MB.
+
+### 9.2 Deviations from §4–§6, each with its reason
+
+1. **Phase 0 also refuses client movements into or out of in-transit**, not only creating such
+   locations. Without it, Phase 1 would have handed every organisation a system in-transit
+   location, and a direct `transfer_out` through it would have reopened the §3 route until
+   Phase 3 landed.
+2. **Phase 2 shipped the list functions with the tables.** The structural gate lets a table be
+   unreadable only if it names an existing replacement list function.
+3. **Phases 3 and 4 shipped as one commit** (two migrations). Closing direct transfers leaves
+   the six existing transfer tests nothing to call until the transfer functions exist.
+4. **Write-off is a disposal**, with a reason code of system type `discarded`, not an
+   adjustment with an `adjusted` code. As an adjustment, a written-off serial would end in state
+   `issued`, which is false for a unit lost in transit; a disposal leaves it `disposed`.
+   Disposal is already allowed for expired batches and already requires `adjust_stock`, so the
+   planned `check_batch_expiry` exemption was not needed and was not built.
+5. **No `steward_private.in_transit_location()` helper.** Each transfer function selects the
+   organisation's in-transit location directly; a helper would have had to take or re-derive
+   the organisation for one line of SQL.
+6. **The concurrency test uses its own fixed organisation**, with idempotent setup and clearing
+   only holdings and transfer rows, the pattern of `integrity.test.ts`. The ledger is
+   append-only, so its rows pin everything they reference, and a sweep of items or locations
+   would fail.
+7. **The holdings concurrency sweep spares the system in-transit location.** That test reuses
+   one sentinel organisation without re-inserting it, so the trigger would never recreate the
+   location, and the "one per organisation" test would then fail depending on run order.
+8. **The Phase 0 regression test changed in Phase 3.** A direct `transfer_out` through
+   in-transit is now refused earlier, by the transfer-type rule that names `dispatch_transfer`.
+   The test asserts 42501 rather than the in-transit message, and its control now uses
+   `dispatch_transfer`.
+9. **The append-only TRUNCATE gate gained `stock_movements`**, which had its trigger all along
+   but was never listed, as well as `transfer_discrepancies`.
+
+### 9.3 The one failure, and why targeted runs missed it
+
+`movements.test.ts`, "rejects UPDATE, DELETE and TRUNCATE, even as the table owner". Phase 2's
+foreign keys from `transfers` and `transfer_discrepancies` to `stock_movements` mean a plain
+`TRUNCATE` of the ledger is now refused by Postgres's foreign-key rule (0A000) before the
+append-only trigger runs. The ledger stayed protected, but the test was no longer proving the
+trigger. It now asserts both: plain TRUNCATE refused with 0A000, and `TRUNCATE ... CASCADE`,
+which gets past the foreign-key rule, refused by the trigger. **The targeted Phase 2 run had not
+included `movements.test.ts`**, because nothing in it named transfers; only the full suite saw
+the new foreign keys' effect on an old assertion.
+
+### 9.4 Not done
+
+- No standing in-transit reconciliation function. The pooled-holding invariant is asserted by
+  the transfer tests; Task 8 can decide whether to add a check like `reconcile_holdings`.
+- The ageing threshold has no setter (`configure_organisation` stays deferred).
+- No plan-cache pinning on `list_transfers`. It uses the same catch-all pattern as the ledger
+  list functions, which the D2 measurement found stay custom-planned. Folded into that
+  measurement's optional follow-up 3.
+- Task 7 continues alongside; the Task 8 adversarial pass should start from §3's class of
+  attack: any rule that trusts a kind of object a client can create.
 
 ---
 
