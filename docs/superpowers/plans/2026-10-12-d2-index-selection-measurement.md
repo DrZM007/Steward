@@ -272,7 +272,7 @@ quickly. The script never issues `COMMIT`.
 | Pilot, first attempt | 10,000 | Stopped at seeding on an SQL error (`ORDER BY base_ts` was ambiguous, because the `occurred_at` CASE takes its output name from its ELSE branch). C8 and C9 passed: nothing was left behind |
 | Pilot | 10,000 | Every control passed. Plans not read; 644 bytes per row |
 | Full A | 400,000 | Every control passed. No plan costs captured |
-| Full B | 400,000 | The pooler dropped the connection during run 1b. Node had no `error` listener, so the process died before its post-run checks. They were run by hand: transaction rolled back, names restored, ledger 70 rows, `ALTER FUNCTION` reverted, no lock, no orphan, server not restarted. Cause unknown (no server log access). The script now listens for `error` and reconnects for its checks |
+| Full B | 400,000 | The pooler dropped the connection during run 1b. Node had no `error` listener, so the process died before its post-run checks. They were run by hand: transaction rolled back, names restored, ledger 70 rows, `ALTER FUNCTION` reverted, no lock, no orphan, server not restarted. Cause not established (no server log access). It matches the pooler drops already recorded for whole-suite runs (`SESSION-HANDOFF-2026-08-20.md` §7: a different file each time, project healthy throughout). The script now listens for `error` and reconnects for its checks |
 | Full C | 400,000 | **Every control passed (C1 to C9; C10 not needed). The numbers below are from this run.** Run A agrees on every plan choice |
 
 Database 14.8 MB before and after every run; peak 326 MB during the full runs. The real ledger
@@ -371,8 +371,12 @@ tracking-mode trigger as written scans every tenant's rows: roughly 35–40 s at
 
 ### 8.7 Follow-ups, each its own plan and the author's call
 
-1. **The tracking-mode trigger (H6).** Add `and m.org_id = old.org_id`, test-first. Small, and
-   it gives `item_time_idx` a second consumer.
+1. **The tracking-mode trigger (H6). Done 2026-10-13**, on the author's "do trigger fix":
+   migration `20261013090000_tracking_mode_check_by_org.sql`, test-first. The new test in
+   `tests/inventory/movements.test.ts` captures the trigger's own query through `auto_explain`.
+   It failed against the old code exactly as measured (`stock_movements_to_idx`, no `org_id`
+   condition) and passes with an `(org_id, item_id)` index condition on `item_time_idx`. The
+   existing refusal test now also asserts SQLSTATE 42501.
 2. **Location history (H3).** A design question rather than a fix: an index per side,
    `(org_id, from_location_id, occurred_at desc, id desc)` and the same for `to_location_id`,
    with the OR rewritten as a merge of two ordered scans. Worth deciding before the interface

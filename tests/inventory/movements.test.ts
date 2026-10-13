@@ -689,8 +689,84 @@ describe('item rules that depend on the ledger', () => {
           `select public.update_item($1,'Item',null,null,'batch')`,
           [itemId],
         );
+        expect((error as Error & { code?: string }).code).toBe('42501');
         expect(error.message).toMatch(/tracking mode|immutable/i);
       });
+    });
+  });
+
+  it('checks for movements with an index probe on organisation and item, not a ledger scan', async () => {
+    // D2 follow-up H6 (docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md
+    // §8.3). The check used to probe by item_id alone, which no index leads
+    // with, so at 400k movements it scanned every tenant's ledger: 1.4 s, worst
+    // on the PERMITTED path, where nothing is found and everything is read.
+    //
+    // The trigger's own query is captured through auto_explain, which is
+    // preloaded on this project (LOAD is refused; its settings are not). On a
+    // near-empty table the planner would rightly scan, so sequential and bitmap
+    // scans are switched off to make its index choice visible. The claim is
+    // that an index condition on (org_id, item_id) exists for this query; the
+    // 400k-row measurement showed the planner then takes it (0.04 ms).
+    type PlanNode = {
+      'Relation Name'?: string;
+      'Index Name'?: string;
+      'Index Cond'?: string;
+      Plans?: PlanNode[];
+    };
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      let itemId = '';
+      await asUser(client, userId, async () => {
+        ({ itemId } = await seedStockContext(client, 'Q-18'));
+      });
+
+      for (const setting of [
+        'enable_seqscan = off',
+        'enable_bitmapscan = off',
+        'auto_explain.log_min_duration = 0',
+        'auto_explain.log_nested_statements = on',
+        `auto_explain.log_format = 'json'`,
+        'auto_explain.log_level = notice',
+      ]) {
+        await client.query(`set local ${setting}`);
+      }
+      const notices: string[] = [];
+      const collect = (n: { message?: string }) => notices.push(n.message ?? '');
+      client.on('notice', collect);
+      try {
+        // No movement exists, so the change is permitted: the expensive path.
+        await asUser(client, userId, () =>
+          client.query(`select public.update_item($1,'Item',null,null,'batch')`, [itemId]),
+        );
+      } finally {
+        client.off('notice', collect);
+      }
+
+      // Positive control: the trigger's probe must have been captured, or every
+      // assertion below would pass over nothing.
+      const probes = notices
+        .map((message) => {
+          const at = message.indexOf('{');
+          if (at < 0) return null;
+          try {
+            return JSON.parse(message.slice(at)) as { 'Query Text': string; Plan: PlanNode };
+          } catch {
+            return null;
+          }
+        })
+        .filter((p) => p !== null && /from public\.stock_movements m/.test(p['Query Text']));
+      expect(probes).toHaveLength(1);
+
+      const scans: PlanNode[] = [];
+      const walk = (node: PlanNode) => {
+        if (node['Relation Name'] === 'stock_movements') scans.push(node);
+        for (const child of node.Plans ?? []) walk(child);
+      };
+      walk(probes[0]!.Plan);
+      expect(scans).toHaveLength(1);
+      expect(scans[0]['Index Name']).toBe('stock_movements_item_time_idx');
+      expect(scans[0]['Index Cond']).toMatch(/org_id = /);
+      expect(scans[0]['Index Cond']).toMatch(/item_id = /);
     });
   });
 
