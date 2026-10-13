@@ -903,3 +903,39 @@ describe('quantities are numbers', () => {
     });
   });
 });
+
+describe('a replay is the same movement', () => {
+  it('refuses a key reused for a different movement instead of answering with the first', async () => {
+    // Task 8 (2026-10-13). record_movement_impl answered any call whose key
+    // already existed with the existing movement's id, whatever the call
+    // asked for. A receipt of 5 replayed as 6, or at another location,
+    // returned the first receipt's id: the second movement was never
+    // recorded, and the caller was told it had been. Spec 8.3 promises that
+    // the SAME submission applies once.
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'RP-1');
+        const lab = await client.query(
+          `select public.create_location($1,'department','Lab RP') as id`, [siteId]);
+        const key = randomUUID();
+        const receipt = (to: string, n: number, at = 'now()') => client.query(
+          `select public.record_movement($1,null,$2,$3,'receipt','purchase',null,null,$4,null,${at}) as id`,
+          [itemId, to, n, key]);
+        const first = await receipt(siteId, 5);
+        // Positive control: the same movement, retried later, replays.
+        const again = await receipt(siteId, 5, `now() + interval '1 minute'`);
+        expect(again.rows[0].id).toBe(first.rows[0].id);
+        for (const [to, n] of [[siteId, 6], [lab.rows[0].id, 5]] as Array<[string, number]>) {
+          const error = await expectRejection(
+            client,
+            `select public.record_movement($1,null,$2,$3,'receipt','purchase',null,null,$4)`,
+            [itemId, to, n, key]);
+          expect((error as Error & { code?: string }).code).toBe('22023');
+          expect(error.message).toMatch(/idempotency key already used for a different movement/);
+        }
+        expect(await countMovements(client, itemId)).toBe(1);
+      });
+    });
+  });
+});
