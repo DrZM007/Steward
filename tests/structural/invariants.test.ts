@@ -377,20 +377,50 @@ describe('structural invariants', () => {
     // A row-level DELETE trigger does not fire on TRUNCATE, so an append-only
     // table needs a statement-level trigger as well or the whole trail can be
     // erased in one statement.
+    //
+    // FROM THE CATALOGUE since Task 7 (2026-10-13). This gate used to check a
+    // maintained list, which named one table until Task 6 added two, and never
+    // named unit_conversions at all. A table is append-only here if it carries a
+    // row-level reject_mutation trigger; it must then carry a statement-level
+    // TRUNCATE trigger too. One query text serves the gate, its coverage floor
+    // and its negative control.
+    const APPEND_ONLY = `
+      select c.relname,
+             exists (
+               select 1 from pg_trigger t2
+               where t2.tgrelid = c.oid and not t2.tgisinternal
+                 and t2.tgfoid = 'steward_private.reject_mutation'::regproc
+                 and (t2.tgtype & 32) <> 0
+             ) as truncate_protected
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname in ('public','steward_private')
+        and c.relkind = 'r'
+        and exists (
+          select 1 from pg_trigger t
+          where t.tgrelid = c.oid and not t.tgisinternal
+            and t.tgfoid = 'steward_private.reject_mutation'::regproc
+            and (t.tgtype & 1) <> 0
+        )
+      order by 1
+    `;
     await withRollback(async (client) => {
-      // stock_movements has carried its TRUNCATE trigger since the ledger was
-      // built but was never listed here; transfer_discrepancies is Task 6's.
-      const appendOnly = ['audit_log', 'stock_movements', 'transfer_discrepancies'];
-      const { rows } = await client.query(
-        `select c.relname, t.tgname
-         from pg_trigger t
-         join pg_class c on c.oid = t.tgrelid
-         where c.relname = any($1) and not t.tgisinternal
-           and (t.tgtype & 32) <> 0`,
-        [appendOnly],
-      );
-      const covered = new Set(rows.map((r) => r.relname));
-      expect([...appendOnly].filter((t) => !covered.has(t))).toEqual([]);
+      const { rows } = await client.query(APPEND_ONLY);
+      // Coverage: audit_log, stock_movements, transfer_discrepancies and
+      // unit_conversions on 2026-10-13. A filter matching nothing would pass.
+      expect(rows.length).toBeGreaterThanOrEqual(4);
+      expect(rows.filter((r) => !r.truncate_protected).map((r) => r.relname)).toEqual([]);
+
+      // Negative control: an append-only table with only the row-level trigger.
+      await client.query(`create table public.t7_append_only_probe (org_id uuid not null, x int)`);
+      await client.query(`
+        create trigger t7_append_only_probe_no_update before update on public.t7_append_only_probe
+        for each row execute function steward_private.reject_mutation()
+      `);
+      const { rows: caught } = await client.query(APPEND_ONLY);
+      expect(caught.filter((r) => !r.truncate_protected).map((r) => r.relname)).toEqual([
+        't7_append_only_probe',
+      ]);
     });
   });
 
