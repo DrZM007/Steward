@@ -331,11 +331,22 @@ describe('the ledger is append-only', () => {
       );
       expect(del.message).toMatch(/append-only/i);
 
+      // Since Task 6 (20261013120000) transfers and transfer_discrepancies hold
+      // foreign keys to the ledger, so a plain TRUNCATE is refused by Postgres's
+      // foreign-key rule before any trigger runs. That still refuses it, but it
+      // no longer proves the trigger works. TRUNCATE ... CASCADE gets past the
+      // foreign-key rule, so it is the form that exercises the trigger itself.
       const truncate = await expectRejection(
         client,
         `truncate public.stock_movements`,
       );
-      expect(truncate.message).toMatch(/append-only/i);
+      expect((truncate as Error & { code?: string }).code).toBe('0A000');
+
+      const cascade = await expectRejection(
+        client,
+        `truncate public.stock_movements cascade`,
+      );
+      expect(cascade.message).toMatch(/append-only/i);
     });
   });
 });
