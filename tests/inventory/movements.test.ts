@@ -718,6 +718,16 @@ describe('item rules that depend on the ledger', () => {
     // scans are switched off to make its index choice visible. The claim is
     // that an index condition on (org_id, item_id) exists for this query; the
     // 400k-row measurement showed the planner then takes it (0.04 ms).
+    //
+    // Task 8 (2026-10-13): the planner's choice used to rest on the SHARED
+    // ledger's statistics. Once another organisation held most of the ledger's
+    // rows, a new organisation was estimated at one row whichever index led
+    // with org_id, and the tie went to the narrower org_time index. The test
+    // now plans against its own copy of the ledger, in which this
+    // organisation holds 5,000 movements of other items, so org_id alone is
+    // not selective and item_id is, as in production. The copy is swapped in
+    // under the real name inside the rolled-back transaction, which leaves no
+    // residue (the method of scripts/measure-movement-index-selection.cjs).
     type PlanNode = {
       'Relation Name'?: string;
       'Index Name'?: string;
@@ -725,11 +735,24 @@ describe('item rules that depend on the ledger', () => {
       Plans?: PlanNode[];
     };
     await withRollback(async (client) => {
-      const { userId } = await seedWith(client, ALL);
+      const { orgId, userId } = await seedWith(client, ALL);
       let itemId = '';
       await asUser(client, userId, async () => {
         ({ itemId } = await seedStockContext(client, 'Q-18'));
       });
+      await client.query(
+        `create table public.stock_movements_h6
+           (like public.stock_movements including defaults including indexes)`);
+      await client.query(
+        `insert into public.stock_movements_h6
+           (org_id, item_id, quantity, movement_type, reason_code, acting_user_id,
+            client_generated_id, occurred_at, seq)
+         select $1, gen_random_uuid(), 1, 'receipt', 'purchase', $2, gen_random_uuid(), now(), g
+           from generate_series(1, 5000) g`,
+        [orgId, userId]);
+      await client.query(`analyze public.stock_movements_h6`);
+      await client.query(`alter table public.stock_movements rename to stock_movements_h6_real`);
+      await client.query(`alter table public.stock_movements_h6 rename to stock_movements`);
 
       for (const setting of [
         'enable_seqscan = off',
@@ -775,7 +798,15 @@ describe('item rules that depend on the ledger', () => {
       };
       walk(probes[0]!.Plan);
       expect(scans).toHaveLength(1);
-      expect(scans[0]['Index Name']).toBe('stock_movements_item_time_idx');
+      // The copy's indexes carry generated names, so the claim is about shape:
+      // the index chosen must be defined exactly as stock_movements_item_time_idx.
+      const shape = async (name: string) => (await client.query(
+        `select regexp_replace(pg_get_indexdef(c.oid), '^.* USING ', '') as d
+           from pg_class c join pg_namespace n on n.oid = c.relnamespace
+          where n.nspname = 'public' and c.relname = $1`, [name])).rows[0]?.d as string;
+      const itemTime = await shape('stock_movements_item_time_idx');
+      expect(itemTime).toMatch(/^btree \(org_id, item_id/);
+      expect(await shape(scans[0]['Index Name']!)).toBe(itemTime);
       expect(scans[0]['Index Cond']).toMatch(/org_id = /);
       expect(scans[0]['Index Cond']).toMatch(/item_id = /);
     });
