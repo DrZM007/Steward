@@ -7,7 +7,131 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-12 17:30 SAST — VACUUM FULL and the D2 index-selection measurement
+## START HERE — 2026-10-13 10:10 SAST — Push, the tracking-mode trigger fix, the Task 6 plan
+
+Session: "Steward — Part 2: D2 index measurement", continued on 2026-10-13 with "push, do
+trigger fix plan 6". Read this entry, then the 10-12 entry below for the measurement it
+follows from.
+
+### 1. Where things stand
+
+The tracking-mode trigger fix is built and verified. The Task 6 (transfers) plan is written
+and awaits approval. **Researching it found a live privilege escalation**: anyone with
+organisation-wide `manage_locations` can create `in_transit` locations, and route stock
+between sites through one without `transfer_between_sites`. Not fixed; it is Phase 0 of the
+plan, to ship first and alone once approved.
+
+Verified 2026-10-13 10:05 SAST:
+
+- `3a11409` pushed: a secrets scan with a positive control was clean, and the repo returns 404
+  anonymously (private; a public control returned 200). The `gh` CLI is not signed in on this
+  machine.
+- **51 migrations** live and 51 files. Database 16 MB.
+- **Full suite 345/345 across 27 files**, 907 s, one background run with no pooler drops.
+- This entry's two commits are local and **not pushed** (ask).
+
+### 2. What this session did, in order
+
+1. Pushed `3a11409` after the scan and the visibility check.
+2. **Trigger fix, test-first.** Tightened the existing refusal test to assert SQLSTATE 42501.
+   Added a test that captures the trigger's own query through `auto_explain` and asserts an
+   `(org_id, item_id)` index condition on `stock_movements_item_time_idx`. It failed as
+   predicted (the probe used `stock_movements_to_idx`, the same plan the 400k measurement
+   found), with its positive control passing (exactly one probe captured). Migration
+   `20261013090000_tracking_mode_check_by_org.sql` (`create or replace`, a `comment on
+   function`, the revoke restated), dry run, `db push`. Both tests then passed, and the full
+   suite passed.
+3. **Task 6 research**: the core plan's Task 6, spec §6.7, the 08-20 handoff, and the live
+   definitions of `record_movement_impl`, `resolve_required_permission`, `create_location` and
+   the helpers. Two rolled-back probes: a client can create unlimited `in_transit` locations,
+   and an end-to-end escalation through one, with a control showing the direct cross-site
+   transfer refused.
+4. **Plan** `docs/superpowers/plans/2026-10-13-task-6-transfers.md`, docs, memory, commits.
+
+### 3. Decisions, each with its reason
+
+- **"do trigger fix" taken as approval to implement** the §8.7 follow-up exactly as described
+  there, without a separate plan document. The change was one predicate, specified in the
+  approved measurement's results.
+- **The trigger keeps its `to_regclass` guard and EXECUTE form.** Minimal change; both keep a
+  replay of the migrations valid in order.
+- **The org predicate is exact, not a narrowing:** a movement's `org_id` always equals its
+  item's, because `record_movement_impl` refuses a foreign item and is the ledger's only writer.
+  Recorded in the migration and the function comment.
+- **The plan-shape test switches off sequential and bitmap scans** so the planner's index
+  choice is visible on a near-empty table. The claim it tests is that the index condition
+  exists; the 400k measurement showed the planner takes it.
+- **The security finding was planned, not fixed.** It was found while researching, not asked
+  for. It exists only on `steward-dev`, and security fixes ship alone and on approval.
+- Task 6 design choices, each argued in the plan: an internal `p_transfer_id` on
+  `record_movement_impl`, appended by drop and recreate; transfer legs carry the transfer id as
+  `operation_id`, with a fingerprint marker; permission checked at the acting endpoint;
+  cancellation as a `transfer_in` leg rather than a reversal; discrepancies append-only.
+
+### 4. Options considered and rejected
+
+- Fixing the security hole immediately, unasked (above).
+- A second overload of `record_movement_impl` for transfer legs: it would make positional calls
+  ambiguous (C4). Separately, a duplicate write path for transfers: D7 removed exactly that kind
+  of copy.
+- Linking transfer legs only through `operation_id`: a client could pollute the group through a
+  FEFO key. The fingerprint marker closes it at no cost.
+- Cancelling by reversing the dispatch leg: it would need `adjust_stock`, and after a part
+  receipt it returns the wrong quantity.
+
+### 5. Minor details
+
+- `auto_explain` settings can be set inside the test suite, per transaction, as the test role
+  `postgres`, which makes plan-shape tests possible on this project.
+- **There is no `create_organisation` function.** Organisations are inserted directly (tests,
+  platform owner), so the in-transit location must come from a trigger on `organisations`.
+- `public.movement_effects` is actually `steward_private.movement_effects`.
+- Tests that insert `in_transit` locations directly: `movement-helpers.test.ts` (×2) and
+  `tenant-isolation.test.ts` (×1). They will need the system location once the unique index
+  exists.
+
+### 6. The author's words that matter
+
+"push, do trigger fix plan 6".
+
+### 7. Open questions and decisions awaiting the author
+
+1. **Approve the Task 6 plan**, and its four questions (§7 of the plan): Phase 0 first and
+   alone; closing direct transfers; the key at the acting endpoint only; the ageing default.
+2. **Push** this entry's two commits.
+3. Unchanged: the product name, duplicate Observation 82, the remaining D2 follow-ups, and the
+   project record §10 items.
+
+### 8. Next steps, in order
+
+1. On approval: **Phase 0** (security), test-first, its own migration and commit.
+2. Phases 1–4 of the Task 6 plan, each test-first with its own migration and commit.
+3. Task 7 alongside, then the Task 8 adversarial pass.
+
+### 9. Do-not-touch list
+
+As in the entries below, plus: do not create `in_transit` locations in new tests by direct
+insert once Phase 1 lands; use the organisation's system location.
+
+### 10. Files created or edited
+
+- `supabase/migrations/20261013090000_tracking_mode_check_by_org.sql` (new).
+- `tests/inventory/movements.test.ts` (one new test; the refusal test asserts 42501).
+- `docs/superpowers/plans/2026-10-13-task-6-transfers.md` (new).
+- `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md` (§8.7 item 1 done;
+  the run-B note).
+- `README.md`, `HANDOFF.md` (counts, this entry, §5 list, §13).
+
+### 11. Memory and docs updated
+
+Memory: `steward-security-lessons.md` (a fallback that trusts a category is only as safe as who
+can create its members), `steward-project.md` (state). Skill observation log: Observation 121
+(probe whether a client can manufacture the special case before planning on a rule that
+trusts it).
+
+---
+
+## 2026-10-12 17:30 SAST — VACUUM FULL and the D2 index-selection measurement
 
 Session: "Steward — Part 2: D2 index measurement" (Claude Code, Code tab). It opened on
 2026-10-06 with a readiness check against the entry below, then resumed on 2026-10-12 with
@@ -750,8 +874,8 @@ direct-read door on the three unbounded-growth tables. Then **D4** (2026-09-15),
 site-lookup equality rewrite. Then **D6** (2026-10-01), the bounded FEFO selection:
 1–2 s down to 2–3 ms at 300k batches, refusing rather than clamping. Then **D8's grant gate and C4's
 conversion anchor** (2026-10-06). Then **the D2 index-selection measurement** (2026-10-12), a
-measurement with no schema change. **50 migrations**, **27 test files, 344 tests**, all passing
-2026-10-06.
+measurement with no schema change, and its tracking-mode trigger follow-up (2026-10-13).
+**51 migrations**, **27 test files, 345 tests**, all passing 2026-10-13.
 
 Remaining in the core plan: Task 6 (transfers), Task 7 (structural gates extended), Task 8
 (adversarial pass). **D3 closed, not built** (2026-10-01): measured at 1–5 statements
@@ -774,8 +898,8 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-12 (dated entry: VACUUM FULL, the D2 index-selection
-measurement; counts re-verified against the live database). Header kept in
+**Handoff updated:** 2026-10-13 (dated entry: the tracking-mode trigger fix, the Task 6 plan
+and the in-transit security finding; counts re-verified against the live database). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -966,6 +1090,9 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md`. The ledger's plans
     at 400k rows, measured through `auto_explain` on the real functions over a swapped-in copy.
     §8 holds the results and four optional follow-ups. Done.
+24. **Task 6 transfers plan** — `docs/superpowers/plans/2026-10-13-task-6-transfers.md`. The
+    state machine, the system in-transit location, the ledger-write changes, and Phase 0, the
+    in-transit creation security fix. Awaiting approval.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -1026,8 +1153,9 @@ future non-bypassing role.
 - Repo linked to `steward-dev` (link state is gitignored — it is per-developer).
 - `.env` working, verified by live connection.
 - **Foundation Tasks 0–7, inventory core Tasks 1–5, and two complete review-remediation
-  rounds, then D2 pagination, D4, D6, the D8 gate and C4.** 50 migrations applied (live and
-  folder agree, 2026-10-06), 344 tests across 27 files, all passing 2026-10-06. The migration
+  rounds, then D2 pagination, D4, D6, the D8 gate, C4 and the tracking-mode trigger fix.**
+  51 migrations applied (live and folder agree, 2026-10-13), 345 tests across 27 files, all
+  passing 2026-10-13. The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
   2026-10-01 before D6, which applied two more.
@@ -1070,7 +1198,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **344 tests across 27 files, roughly 17 minutes**:
+**Test suite:** `npm test` → `vitest run`. **345 tests across 27 files, roughly 15–17 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -1346,12 +1474,14 @@ reasoning behind the remaining items.
 2026-09-15, D6 done 2026-10-01, D3 closed 2026-10-01, D8 gate and C4 done 2026-10-06, the D2
 index-selection measurement done 2026-10-12):
 
-1. **Task 6 (transfers)**, which the original inventory core plan left open. Plan first.
-   `stock_movements.operation_id` was built with transfers in mind and will tie a dispatch
-   to its receipt.
-2. **Optional, each its own plan:** the four follow-ups in §8.7 of
-   `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md`. The tracking-mode
-   trigger fix is the smallest; location-history indexing should be decided before the
+1. **Task 6 (transfers): plan written 2026-10-13, awaiting approval**,
+   `docs/superpowers/plans/2026-10-13-task-6-transfers.md`. **Its Phase 0 is a live security
+   fix**: `create_location` accepts `in_transit`, which lets an organisation-wide
+   `manage_locations` holder bypass `transfer_between_sites` (reproduced, rolled back). It ships
+   first and alone.
+2. **Optional, each its own plan:** the remaining follow-ups in §8.7 of
+   `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md` (the tracking-mode
+   trigger fix was done 2026-10-13). Location-history indexing should be decided before the
    interface stage.
 3. **Reserved: D8's ceremony deletion**, only as part of a verified migration squash once the
    Pro upgrade allows a fresh replay.
