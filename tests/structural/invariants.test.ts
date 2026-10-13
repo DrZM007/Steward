@@ -46,25 +46,37 @@ const FUNCTION_READ_ONLY: Record<string, string> = {
 
 describe('structural invariants', () => {
   it('grants execute to neither anon nor public on any routine', async () => {
+    // Since Task 7 (2026-10-13) every catalogue gate here proves it can fail:
+    // one query text serves the gate, a coverage floor (a filter matching
+    // nothing would otherwise pass) and a negative control (a deliberately
+    // violating object, created inside the rolled-back transaction, which the
+    // same query must flag).
+    const ROUTINES = `
+      select n.nspname || '.' || p.proname as fn,
+             (has_function_privilege('anon', p.oid, 'execute')
+               or has_function_privilege('public', p.oid, 'execute')) as open
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('public','steward_private')
+        -- Exclude functions owned by an extension. ltree and pgcrypto
+        -- install dozens of pure helper functions into public that are
+        -- executable by PUBLIC by design; they hold no data and are not
+        -- ours to lock down.
+        and not exists (
+          select 1 from pg_depend d
+          where d.objid = p.oid and d.deptype = 'e'
+        )
+      order by 1
+    `;
     await withRollback(async (client) => {
-      const { rows } = await client.query(`
-        select n.nspname || '.' || p.proname as fn
-        from pg_proc p
-        join pg_namespace n on n.oid = p.pronamespace
-        where n.nspname in ('public','steward_private')
-          -- Exclude functions owned by an extension. ltree and pgcrypto
-          -- install dozens of pure helper functions into public that are
-          -- executable by PUBLIC by design; they hold no data and are not
-          -- ours to lock down.
-          and not exists (
-            select 1 from pg_depend d
-            where d.objid = p.oid and d.deptype = 'e'
-          )
-          and (has_function_privilege('anon', p.oid, 'execute')
-            or has_function_privilege('public', p.oid, 'execute'))
-        order by 1
-      `);
-      expect(rows.map((r) => r.fn)).toEqual([]);
+      const { rows } = await client.query(ROUTINES);
+      expect(rows.length).toBeGreaterThanOrEqual(50); // 61 on 2026-10-13
+      expect(rows.filter((r) => r.open).map((r) => r.fn)).toEqual([]);
+
+      // Negative control: a new function is executable by PUBLIC by default.
+      await client.query(`create function public.t7_open_probe() returns int language sql as 'select 1'`);
+      const { rows: caught } = await client.query(ROUTINES);
+      expect(caught.filter((r) => r.open).map((r) => r.fn)).toEqual(['public.t7_open_probe']);
     });
   });
 
@@ -129,16 +141,41 @@ describe('structural invariants', () => {
     //
     // TRIGGER would also let a user attach chosen code to a table, and
     // REFERENCES lets foreign keys reveal the existence of unreadable rows.
+    //
+    // Spans steward_private since Task 7 (W6): its one table, platform_owners,
+    // is correct today, but a gate looking at public alone would not notice.
+    //
+    // Asks has_table_privilege rather than reading role_table_grants, since
+    // Task 7: that view lists only DIRECT grants and spells PUBLIC in capitals,
+    // so a grant to PUBLIC, which every client role inherits, was invisible to
+    // a filter on 'anon' and 'authenticated'.
+    const CLIENT_TABLE_GRANTS = `
+      select n.nspname || '.' || c.relname || ' / ' || r.role || ' / ' || p.priv as grant_found,
+             p.priv as privilege_type
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      cross join (values ('anon'), ('authenticated')) as r(role)
+      cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'),
+                         ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) as p(priv)
+      where n.nspname in ('public','steward_private')
+        and c.relkind = 'r'
+        and has_table_privilege(r.role, c.oid, p.priv)
+      order by 1
+    `;
     await withRollback(async (client) => {
-      const { rows } = await client.query(`
-        select table_name || ' / ' || grantee || ' / ' || privilege_type as grant_found
-        from information_schema.role_table_grants
-        where table_schema = 'public'
-          and grantee in ('anon','authenticated')
-          and privilege_type <> 'SELECT'
-        order by 1
-      `);
-      expect(rows.map((r) => r.grant_found)).toEqual([]);
+      const { rows } = await client.query(CLIENT_TABLE_GRANTS);
+      // Coverage: the reference tables grant authenticated SELECT (15 on
+      // 2026-10-13), so a query that saw no grants at all would be blind.
+      expect(rows.filter((r) => r.privilege_type === 'SELECT').length).toBeGreaterThanOrEqual(10);
+      expect(rows.filter((r) => r.privilege_type !== 'SELECT').map((r) => r.grant_found)).toEqual([]);
+
+      // Negative control: INSERT granted to a client role.
+      await client.query(`create table public.t7_grant_probe (org_id uuid not null)`);
+      await client.query(`grant insert on public.t7_grant_probe to authenticated`);
+      const { rows: caught } = await client.query(CLIENT_TABLE_GRANTS);
+      expect(caught.filter((r) => r.privilege_type !== 'SELECT').map((r) => r.grant_found)).toEqual([
+        'public.t7_grant_probe / authenticated / INSERT',
+      ]);
     });
   });
 
@@ -263,25 +300,36 @@ describe('structural invariants', () => {
     // that function must exist and be executable by authenticated. An entry
     // naming a function that does not exist fails, so the allowlist cannot
     // become a place to park a table and forget it.
+    const ORG_TABLES = `
+      select c.relname,
+             has_table_privilege('authenticated', c.oid, 'select') as readable
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public'
+        and c.relkind = 'r'
+        and exists (
+          select 1 from pg_attribute a
+          where a.attrelid = c.oid
+            and a.attname = 'org_id'
+            and a.attnum > 0
+            and not a.attisdropped
+        )
+      order by 1
+    `;
+    const unreadableByAccident = (rows: Array<{ relname: string; readable: boolean }>) =>
+      rows.filter((r) => !r.readable && !(r.relname in FUNCTION_READ_ONLY)).map((r) => r.relname);
     await withRollback(async (client) => {
-      const { rows } = await client.query(`
-        select c.relname as table_missing_select
-        from pg_class c
-        join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = 'public'
-          and c.relkind = 'r'
-          and exists (
-            select 1 from pg_attribute a
-            where a.attrelid = c.oid
-              and a.attname = 'org_id'
-              and a.attnum > 0
-              and not a.attisdropped
-          )
-          and not has_table_privilege('authenticated', c.oid, 'select')
-        order by 1
-      `);
-      const unreadable = rows.map((r) => r.table_missing_select as string);
-      expect(unreadable.filter((t) => !(t in FUNCTION_READ_ONLY))).toEqual([]);
+      const { rows } = await client.query(ORG_TABLES);
+      expect(rows.length).toBeGreaterThanOrEqual(15); // 19 on 2026-10-13
+      expect(unreadableByAccident(rows)).toEqual([]);
+
+      // Negative control: an org-scoped table shipped with no SELECT grant and
+      // no list function, the exact accident this gate exists for.
+      await client.query(`create table public.t7_unreadable_probe (org_id uuid not null)`);
+      await client.query(`revoke all on public.t7_unreadable_probe from authenticated, anon`);
+      const { rows: caught } = await client.query(ORG_TABLES);
+      expect(unreadableByAccident(caught)).toEqual(['t7_unreadable_probe']);
+      await client.query(`drop table public.t7_unreadable_probe`);
 
       // The replacement must actually be reachable. Without this the
       // allowlist would be a way to make a table unreadable full stop, which
@@ -309,17 +357,32 @@ describe('structural invariants', () => {
     // unreadable; this one makes sure it STAYS unreadable, so a later
     // migration cannot quietly re-grant what D2 revoked and leave the
     // pagination in place as decoration.
+    //
+    // Since Task 7 this asks has_table_privilege, which counts grants to PUBLIC
+    // and inherited ones. It previously filtered role_table_grants on
+    // 'public', a spelling that view never uses (it writes PUBLIC), so a
+    // re-grant to PUBLIC would have passed.
+    const DIRECT_READS = `
+      select t.name,
+             to_regclass('public.' || t.name) is not null as exists,
+             coalesce(has_table_privilege('authenticated', to_regclass('public.' || t.name), 'select'), false)
+               or coalesce(has_table_privilege('anon', to_regclass('public.' || t.name), 'select'), false)
+               as client_readable
+      from unnest($1::text[]) as t(name)
+      order by 1
+    `;
     await withRollback(async (client) => {
-      const { rows } = await client.query(
-        `select table_name || ' / ' || grantee as regrant_found
-         from information_schema.role_table_grants
-         where table_schema = 'public'
-           and grantee in ('authenticated', 'anon', 'public')
-           and table_name = any($1)
-         order by 1`,
-        [Object.keys(FUNCTION_READ_ONLY)],
-      );
-      expect(rows.map((r) => r.regrant_found)).toEqual([]);
+      const tables = Object.keys(FUNCTION_READ_ONLY);
+      const { rows } = await client.query(DIRECT_READS, [tables]);
+      // Coverage: every listed table must exist, or a renamed table would
+      // leave this gate checking a name that matches nothing.
+      expect(rows.filter((r) => !r.exists).map((r) => r.name)).toEqual([]);
+      expect(rows.filter((r) => r.client_readable).map((r) => r.name)).toEqual([]);
+
+      // Negative control: re-grant what D2 revoked.
+      await client.query(`grant select on public.transfers to public`);
+      const { rows: caught } = await client.query(DIRECT_READS, [tables]);
+      expect(caught.filter((r) => r.client_readable).map((r) => r.name)).toEqual(['transfers']);
     });
   });
 
@@ -362,14 +425,28 @@ describe('structural invariants', () => {
   });
 
   it('grants anon nothing at all on any table', async () => {
+    // has_table_privilege rather than role_table_grants since Task 7, so a grant
+    // to PUBLIC (which anon inherits) is seen; and both schemas (W6).
+    const ANON_ACCESS = `
+      select n.nspname || '.' || c.relname as tbl,
+             has_table_privilege('anon', c.oid,
+               'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') as anon_access
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname in ('public','steward_private')
+        and c.relkind = 'r'
+      order by 1
+    `;
     await withRollback(async (client) => {
-      const { rows } = await client.query(`
-        select table_name || ' / ' || privilege_type as grant_found
-        from information_schema.role_table_grants
-        where table_schema = 'public' and grantee = 'anon'
-        order by 1
-      `);
-      expect(rows.map((r) => r.grant_found)).toEqual([]);
+      const { rows } = await client.query(ANON_ACCESS);
+      expect(rows.length).toBeGreaterThanOrEqual(18); // 21 tables on 2026-10-13
+      expect(rows.filter((r) => r.anon_access).map((r) => r.tbl)).toEqual([]);
+
+      // Negative control: anon reaches a table through PUBLIC.
+      await client.query(`create table public.t7_anon_probe (org_id uuid not null)`);
+      await client.query(`grant select on public.t7_anon_probe to public`);
+      const { rows: caught } = await client.query(ANON_ACCESS);
+      expect(caught.filter((r) => r.anon_access).map((r) => r.tbl)).toEqual(['public.t7_anon_probe']);
     });
   });
 
@@ -425,67 +502,103 @@ describe('structural invariants', () => {
   });
 
   it('pins search_path on every security definer function', async () => {
+    const DEFINERS = `
+      select n.nspname || '.' || p.proname as fn,
+             coalesce(exists (
+               select 1 from unnest(p.proconfig) cfg where cfg like 'search_path=%'
+             ), false) as pinned
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('public','steward_private')
+        and p.prosecdef
+      order by 1
+    `;
     await withRollback(async (client) => {
-      const { rows } = await client.query(`
-        select n.nspname || '.' || p.proname as fn
-        from pg_proc p
-        join pg_namespace n on n.oid = p.pronamespace
-        where n.nspname in ('public','steward_private')
-          and p.prosecdef
-          and (p.proconfig is null
-               or not exists (
-                 select 1 from unnest(p.proconfig) cfg where cfg like 'search_path=%'
-               ))
-        order by 1
-      `);
-      expect(rows.map((r) => r.fn)).toEqual([]);
+      const { rows } = await client.query(DEFINERS);
+      expect(rows.length).toBeGreaterThanOrEqual(50); // 58 on 2026-10-13
+      expect(rows.filter((r) => !r.pinned).map((r) => r.fn)).toEqual([]);
+
+      // Negative control: a definer function with no pinned search_path.
+      await client.query(
+        `create function public.t7_unpinned_probe() returns int language sql security definer as 'select 1'`,
+      );
+      const { rows: caught } = await client.query(DEFINERS);
+      expect(caught.filter((r) => !r.pinned).map((r) => r.fn)).toEqual(['public.t7_unpinned_probe']);
     });
   });
 
-  it('enables and forces RLS on every public table', async () => {
+  it('enables and forces RLS on every table, in both schemas', async () => {
+    // Both schemas since Task 7 (W6).
+    const TABLES = `
+      select n.nspname || '.' || c.relname as tbl,
+             c.relrowsecurity and c.relforcerowsecurity as forced
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname in ('public','steward_private') and c.relkind = 'r'
+      order by 1
+    `;
     await withRollback(async (client) => {
-      const { rows } = await client.query(`
-        select c.relname
-        from pg_class c
-        join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = 'public' and c.relkind = 'r'
-          and (c.relrowsecurity = false or c.relforcerowsecurity = false)
-        order by 1
-      `);
-      expect(rows.map((r) => r.relname)).toEqual([]);
+      const { rows } = await client.query(TABLES);
+      expect(rows.length).toBeGreaterThanOrEqual(18); // 21 on 2026-10-13
+      expect(rows.filter((r) => !r.forced).map((r) => r.tbl)).toEqual([]);
+
+      // Negative control. Supabase's ensure_rls event trigger enables RLS on
+      // every new table, so the probe must switch it off explicitly.
+      await client.query(`create table public.t7_rls_probe (org_id uuid not null)`);
+      await client.query(`alter table public.t7_rls_probe disable row level security`);
+      const { rows: caught } = await client.query(TABLES);
+      expect(caught.filter((r) => !r.forced).map((r) => r.tbl)).toEqual(['public.t7_rls_probe']);
     });
   });
 
   it('gives every public table an org_id column', async () => {
+    // public only, by design: steward_private.platform_owners is the platform
+    // tier, above every organisation.
+    const PUBLIC_TABLES = `
+      select c.relname,
+             exists (
+               select 1 from pg_attribute a
+               where a.attrelid = c.oid and a.attname = 'org_id'
+                 and a.attnum > 0 and not a.attisdropped
+             ) as has_org
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind = 'r'
+        and c.relname <> 'organisations'
+      order by 1
+    `;
     await withRollback(async (client) => {
-      const { rows } = await client.query(`
-        select c.relname
-        from pg_class c
-        join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = 'public' and c.relkind = 'r'
-          and c.relname <> 'organisations'
-          and not exists (
-            select 1 from information_schema.columns col
-            where col.table_schema = 'public'
-              and col.table_name = c.relname
-              and col.column_name = 'org_id'
-          )
-        order by 1
-      `);
-      expect(rows.map((r) => r.relname)).toEqual([]);
+      const { rows } = await client.query(PUBLIC_TABLES);
+      expect(rows.length).toBeGreaterThanOrEqual(15); // 19 on 2026-10-13
+      expect(rows.filter((r) => !r.has_org).map((r) => r.relname)).toEqual([]);
+
+      // Negative control: a table with no org_id.
+      await client.query(`create table public.t7_no_org_probe (id int)`);
+      const { rows: caught } = await client.query(PUBLIC_TABLES);
+      expect(caught.filter((r) => !r.has_org).map((r) => r.relname)).toEqual(['t7_no_org_probe']);
     });
   });
 
   it('uses timestamptz rather than timestamp everywhere', async () => {
+    const TIMESTAMP_COLUMNS = `
+      select table_schema || '.' || table_name || '.' || column_name as col, data_type
+      from information_schema.columns
+      where table_schema in ('public','steward_private')
+        and data_type in ('timestamp without time zone', 'timestamp with time zone')
+      order by 1
+    `;
     await withRollback(async (client) => {
-      const { rows } = await client.query(`
-        select table_name || '.' || column_name as col
-        from information_schema.columns
-        where table_schema = 'public'
-          and data_type = 'timestamp without time zone'
-        order by 1
-      `);
-      expect(rows.map((r) => r.col)).toEqual([]);
+      const { rows } = await client.query(TIMESTAMP_COLUMNS);
+      // Coverage: there must be timestamptz columns to see (25 on 2026-10-13).
+      expect(rows.filter((r) => r.data_type === 'timestamp with time zone').length).toBeGreaterThanOrEqual(20);
+      expect(rows.filter((r) => r.data_type === 'timestamp without time zone').map((r) => r.col)).toEqual([]);
+
+      // Negative control: a plain timestamp column.
+      await client.query(`create table public.t7_timestamp_probe (org_id uuid not null, at timestamp)`);
+      const { rows: caught } = await client.query(TIMESTAMP_COLUMNS);
+      expect(caught.filter((r) => r.data_type === 'timestamp without time zone').map((r) => r.col)).toEqual([
+        'public.t7_timestamp_probe.at',
+      ]);
     });
   });
 
@@ -833,25 +946,37 @@ describe('structural invariants', () => {
       // holdings design (caught in review) and then role_assignments (caught
       // in production code). Asserted globally so it cannot recur.
       // The NULLS NOT DISTINCT flag lives on pg_index, not pg_constraint.
-      const { rows } = await client.query(`
-        select c.relname || '.' || con.conname as constraint_name
+      const UNIQUE_CONSTRAINTS = `
+        select c.relname || '.' || con.conname as constraint_name,
+               (not i.indnullsnotdistinct
+                and exists (
+                  select 1
+                  from unnest(con.conkey) as k(attnum)
+                  join pg_attribute a
+                    on a.attrelid = con.conrelid and a.attnum = k.attnum
+                  where not a.attnotnull
+                )) as nulls_slip_through
         from pg_constraint con
         join pg_class c on c.oid = con.conrelid
         join pg_namespace n on n.oid = c.relnamespace
         join pg_index i on i.indexrelid = con.conindid
-        where n.nspname = 'public'
+        where n.nspname in ('public','steward_private')
           and con.contype = 'u'
-          and not i.indnullsnotdistinct
-          and exists (
-            select 1
-            from unnest(con.conkey) as k(attnum)
-            join pg_attribute a
-              on a.attrelid = con.conrelid and a.attnum = k.attnum
-            where not a.attnotnull
-          )
         order by 1
-      `);
-      expect(rows.map((r) => r.constraint_name)).toEqual([]);
+      `;
+      const { rows } = await client.query(UNIQUE_CONSTRAINTS);
+      expect(rows.length).toBeGreaterThanOrEqual(12); // 16 on 2026-10-13
+      expect(rows.filter((r) => r.nulls_slip_through).map((r) => r.constraint_name)).toEqual([]);
+
+      // Negative control: a plain UNIQUE over a nullable column.
+      await client.query(`create table public.t7_unique_probe (org_id uuid not null, code text)`);
+      await client.query(
+        `alter table public.t7_unique_probe add constraint t7_unique_probe_key unique (org_id, code)`,
+      );
+      const { rows: caught } = await client.query(UNIQUE_CONSTRAINTS);
+      expect(caught.filter((r) => r.nulls_slip_through).map((r) => r.constraint_name)).toEqual([
+        't7_unique_probe.t7_unique_probe_key',
+      ]);
     });
   });
 });
