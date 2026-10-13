@@ -54,7 +54,8 @@ In development; there is no user interface yet. The database is built and verifi
 foundation (organisations, permissions, locations, audit, the platform owner tier) and the
 inventory core's items, batches, serials, units of measure, holdings, movement ledger, FEFO
 selection, keyset pagination, and transfers (dispatch and receipt through a system in-transit
-location). There are 56 migrations and 383 tests. The collaboration stage (requests, approvals,
+location), with structural gates that each prove they can fail. There are 57 migrations and 390
+tests. The collaboration stage (requests, approvals,
 notifications) and the interface are still to come.
 A starter brand identity is in `brand/`.
 

@@ -1210,8 +1210,8 @@ The sections below are the standing project document: infrastructure, constraint
 documents, roadmap and design history. They are updated in place; the dated entries above are
 the running log.
 
-**Stage:** Foundation complete. **Inventory core Tasks 1–6 complete** (Task 6, transfers,
-2026-10-13), then, for Tasks 1–5, **two full
+**Stage:** Foundation complete. **Inventory core Tasks 1–7 complete** (Task 6, transfers, and
+Task 7, structural gates that prove they can fail, both 2026-10-13), then, for Tasks 1–5, **two full
 review rounds** (2026-08-20) and complete remediation of both. Round one, two axes, found a
 confirmed cross-tenant breach and nine spec gaps. Round two, four axes, reviewed the
 remediation itself and found seven more confirmed defects — **five of them introduced by the
@@ -1222,11 +1222,12 @@ site-lookup equality rewrite. Then **D6** (2026-10-01), the bounded FEFO selecti
 conversion anchor** (2026-10-06). Then **the D2 index-selection measurement** (2026-10-12), a
 measurement with no schema change, and its tracking-mode trigger follow-up (2026-10-13). Then
 **Task 6, transfers** (2026-10-13), whose research found and whose Phase 0 fixed a live
-privilege escalation through caller-made in-transit locations. **56 migrations**, **28 test
-files, 383 tests**, passing 2026-10-13 (382 in the full run; the one failure was fixed and
-rerun green, see the Task 6 plan §9.3).
+privilege escalation through caller-made in-transit locations. Then **Task 7** (2026-10-13),
+whose waiver audit found and fixed a second live cross-tenant read (three client-callable
+movement helpers; `e7fe719`). **57 migrations**, **28 test files, 390 tests**, all passing
+2026-10-13 (full run on the Task 7 W4 tree).
 
-Remaining in the core plan: Task 7 (structural gates extended), Task 8 (adversarial pass). **D3 closed, not built** (2026-10-01): measured at 1–5 statements
+Remaining in the core plan: Task 8 (adversarial pass). **D3 closed, not built** (2026-10-01): measured at 1–5 statements
 saved per movement, not worth rewriting the helper signatures — see §8 of
 `docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`. **D6 done**
 (`docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`). **D8 gate and C4 done**
@@ -1236,8 +1237,9 @@ D2 index-selection measurement is done** (2026-10-12,
 `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md` §8): `item_time_idx`
 stays, the plan cache never goes generic, and location history and the tracking-mode trigger
 walk the ledger. Four optional follow-ups are listed there. **Task 6 is done**
-(`docs/superpowers/plans/2026-10-13-task-6-transfers.md` §9). **Task 7 and the Task 8
-adversarial pass are next.**
+(`docs/superpowers/plans/2026-10-13-task-6-transfers.md` §9). **Task 7 is done**
+(`docs/superpowers/plans/2026-10-13-task-7-structural-gates.md` §9). **The Task 8 adversarial
+pass is next.**
 
 **→ For the next session, read the START HERE entry at the top of this file first.** Then
 [`docs/superpowers/SESSION-HANDOFF-2026-09-08.md`](docs/superpowers/SESSION-HANDOFF-2026-09-08.md)
@@ -1444,6 +1446,14 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     state machine, the system in-transit location, the ledger-write changes, and Phase 0, the
     in-transit creation security fix. Done 2026-10-13; §9 records the result and nine
     deviations, each with its reason.
+25. **Task 7 structural gates plan** —
+    `docs/superpowers/plans/2026-10-13-task-7-structural-gates.md`. Every gate given a negative
+    control and a coverage floor; the waivers made checked claims. Done 2026-10-13; §9 records
+    the two gate blind spots, the cross-tenant helper read it found, and the deviations. The W4
+    staging file `2026-10-13-task-7-w4-staged.md` is history.
+26. **Task 8 adversarial pass plan** —
+    `docs/superpowers/plans/2026-10-13-task-8-adversarial-pass.md`. Six attack axes, fresh-eyes
+    subagents for four of them. Approved; in progress.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -1503,10 +1513,10 @@ future non-bypassing role.
 - Supabase CLI scaffolded; `supabase init` run; `config.toml` committed.
 - Repo linked to `steward-dev` (link state is gitignored — it is per-developer).
 - `.env` working, verified by live connection.
-- **Foundation Tasks 0–7, inventory core Tasks 1–6, and two complete review-remediation
-  rounds, then D2 pagination, D4, D6, the D8 gate, C4, the tracking-mode trigger fix and Task 6
-  (transfers).** 56 migrations applied (live and folder agree, 2026-10-13), 383 tests across 28
-  files, passing 2026-10-13. The migration
+- **Foundation Tasks 0–7, inventory core Tasks 1–7, and two complete review-remediation
+  rounds, then D2 pagination, D4, D6, the D8 gate, C4, the tracking-mode trigger fix, Task 6
+  (transfers) and Task 7 (structural gates).** 57 migrations applied (live and folder agree,
+  2026-10-13), 390 tests across 28 files, passing 2026-10-13. The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
   2026-10-01 before D6, which applied two more.
@@ -1535,8 +1545,8 @@ if it ever stops firing, `scripts/keepalive.log` stops growing — check that fi
   done; D3 was closed after measurement; D8's ceremony deletion is deferred to a verified
   migration squash after the Pro upgrade. The D2 index-selection measurement followed on
   2026-10-12 and changed nothing; its follow-ups are optional (see its plan, §8.7).
-- **Inventory core Tasks 7–8: extended structural gates, the adversarial pass.** (Task 6,
-  transfers, done 2026-10-13.)
+- **Inventory core Task 8: the adversarial pass.** (Task 6, transfers, and Task 7, structural
+  gates, done 2026-10-13.)
 - Task checkboxes in the plan files are still unchecked. Reconcile or ignore — the tests
   passing is the real record.
 - `steward-prod` project (blocked on Pro upgrade).
@@ -1550,7 +1560,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **383 tests across 28 files, roughly 20 minutes**:
+**Test suite:** `npm test` → `vitest run`. **390 tests across 28 files, roughly 20 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -1827,13 +1837,11 @@ reasoning behind the remaining items.
 2026-09-15, D6 done 2026-10-01, D3 closed 2026-10-01, D8 gate and C4 done 2026-10-06, the D2
 index-selection measurement done 2026-10-12, Task 6 done 2026-10-13):
 
-1. **Finish Task 7, then Task 8.** Both plans are approved
-   (`docs/superpowers/plans/2026-10-13-task-7-structural-gates.md`,
-   `2026-10-13-task-8-adversarial-pass.md`). Task 7: W1–W3, W5 and W6 are done; W4 is staged in
-   `2026-10-13-task-7-w4-staged.md`. Task 8 should start from the class of attack Tasks 6 and 7
-   found: a rule or a helper that trusts something a client controls. It should also consider a
-   standing in-transit reconciliation function. Its automated cross-tenant probe needs the
-   author's decision first (see the START HERE entry, §7).
+1. **Task 8**, approved (`docs/superpowers/plans/2026-10-13-task-8-adversarial-pass.md`). Task 7
+   is done (W1–W6, `229db4b` to `4f98d09`). Task 8 should start from the class of attack Tasks 6
+   and 7 found: a rule or a helper that trusts something a client controls. It should also
+   consider a standing in-transit reconciliation function. Its automated cross-tenant probe is
+   being written in Part 3 on the author's "keep going".
 2. **Optional, each its own plan:** the remaining follow-ups in §8.7 of
    `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md` (the tracking-mode
    trigger fix was done 2026-10-13). Location-history indexing should be decided before the

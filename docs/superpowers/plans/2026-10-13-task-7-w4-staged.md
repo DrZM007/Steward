@@ -3,7 +3,9 @@
 **Created by Dr Ziyaad Moolla.** Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
-**Status:** staged 2026-10-13, **not applied**. Written while a full-suite run was in progress,
+**Status:** **applied 2026-10-13 as `4f98d09`**, with the differences recorded in §9.3 of
+`2026-10-13-task-7-structural-gates.md` (gate before gap tests, two gap tests strengthened, the
+false-claims control written). Kept as history. Originally staged while a full-suite run was in progress,
 so it was kept out of the test files (a running suite reads each file when it reaches it).
 Plan: `2026-10-13-task-7-structural-gates.md` §4 W4. Apply in this order, test-first:
 
