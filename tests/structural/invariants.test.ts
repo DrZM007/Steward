@@ -570,6 +570,77 @@ describe('structural invariants', () => {
     });
   });
 
+  it('carries a rationale comment on every security definer function', async () => {
+    // Standing rule 11: rationale belongs in `comment on function`, because a
+    // body is replaced wholesale by every migration and the reasoning is what
+    // gets lost. Copy-paste rewrites deleted the in-transit permission
+    // explanation twice before this rule existed.
+    //
+    // Task 7 (W5), approved as a FREEZE: these functions had no comment on
+    // 2026-10-13. Each gains one when it is next touched. The list may only
+    // shrink: a function that gains a comment, or is dropped, must leave it, so
+    // the list cannot quietly go stale. No new definer function may join it.
+    const FROZEN_UNCOMMENTED = [
+      'public.assign_role',
+      'public.begin_owner_elevation',
+      'public.create_batch',
+      'public.create_item',
+      'public.create_item_category',
+      'public.create_reason_code',
+      'public.create_serial',
+      'public.create_unit_of_measure',
+      'public.deactivate_item',
+      'public.define_item_attribute',
+      'public.issue_stock_fefo',
+      'public.reactivate_serial',
+      'public.set_unit_conversion',
+      'public.update_item',
+      'steward_private.block_deactivation_with_children',
+      'steward_private.block_disposed_serial_revival',
+      'steward_private.current_org_id',
+      'steward_private.has_permission',
+      'steward_private.is_elevated_for',
+      'steward_private.is_member_of',
+      'steward_private.is_platform_owner',
+      'steward_private.is_platform_owner_safe',
+      'steward_private.my_permissions',
+      'steward_private.protect_system_reason_codes',
+      'steward_private.reconcile_holdings',
+      'steward_private.reparent_descendants',
+      'steward_private.seed_reason_codes',
+      'steward_private.validate_item_attributes',
+      'steward_private.write_audit',
+    ];
+    const DEFINER_COMMENTS = `
+      select n.nspname || '.' || p.proname as fn,
+             obj_description(p.oid, 'pg_proc') is not null as commented
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('public','steward_private')
+        and p.prosecdef
+        -- Supabase's automatic-RLS event-trigger function, not ours.
+        and p.proname <> 'rls_auto_enable'
+      order by 1
+    `;
+    const newlyUncommented = (rows: Array<{ fn: string; commented: boolean }>) =>
+      rows.filter((r) => !r.commented && !FROZEN_UNCOMMENTED.includes(r.fn)).map((r) => r.fn);
+    await withRollback(async (client) => {
+      const { rows } = await client.query(DEFINER_COMMENTS);
+      expect(rows.length).toBeGreaterThanOrEqual(50); // 57 on 2026-10-13
+      expect(newlyUncommented(rows)).toEqual([]);
+      const stillUncommented = new Set(rows.filter((r) => !r.commented).map((r) => r.fn));
+      expect(FROZEN_UNCOMMENTED.filter((f) => !stillUncommented.has(f))).toEqual([]);
+
+      // Negative control: a new definer function shipped without a comment.
+      await client.query(
+        `create function public.t7_uncommented_probe() returns int
+         language sql security definer set search_path = '' as 'select 1'`,
+      );
+      const { rows: caught } = await client.query(DEFINER_COMMENTS);
+      expect(newlyUncommented(caught)).toEqual(['public.t7_uncommented_probe']);
+    });
+  });
+
   it('enables and forces RLS on every table, in both schemas', async () => {
     // Both schemas since Task 7 (W6).
     const TABLES = `
