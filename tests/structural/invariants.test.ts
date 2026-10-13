@@ -38,6 +38,10 @@ const FUNCTION_READ_ONLY: Record<string, string> = {
   stock_movements: 'list_stock_movements',
   stock_holdings: 'list_stock_holdings',
   audit_log: 'list_audit_log',
+  // Task 6 (20261013120000): the transfer state machine and its evidence. Both
+  // grow with every transfer, so they were born function-read-only.
+  transfers: 'list_transfers',
+  transfer_discrepancies: 'list_transfer_discrepancies',
 };
 
 describe('structural invariants', () => {
@@ -374,7 +378,9 @@ describe('structural invariants', () => {
     // table needs a statement-level trigger as well or the whole trail can be
     // erased in one statement.
     await withRollback(async (client) => {
-      const appendOnly = ['audit_log'];
+      // stock_movements has carried its TRUNCATE trigger since the ledger was
+      // built but was never listed here; transfer_discrepancies is Task 6's.
+      const appendOnly = ['audit_log', 'stock_movements', 'transfer_discrepancies'];
       const { rows } = await client.query(
         `select c.relname, t.tgname
          from pg_trigger t
@@ -647,6 +653,17 @@ describe('structural invariants', () => {
         'list_stock_holdings',
         'list_stock_movements',
         'list_stock_movements_by_seq',
+        // Task 6 list functions (20261013120000), in tests/inventory/transfers.test.ts:
+        //   list_transfer_discrepancies — "refuses another organisation transfer
+        //                        to list_transfer_discrepancies, indistinguishably
+        //                        from an absent one".
+        //   list_transfers       — "shows list_transfers only the caller
+        //                        organisation transfers" (the missing-predicate
+        //                        risk, as for list_audit_log) and "refuses a
+        //                        cursor from another organisation exactly as it
+        //                        refuses an absent one" (the oracle case).
+        'list_transfer_discrepancies',
+        'list_transfers',
         'next_serial_state',
         // reactivate_serial — "will not reactivate another organisation's
         //                      serial", in tests/inventory/serial-lifecycle.test.ts
