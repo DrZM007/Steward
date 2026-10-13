@@ -437,4 +437,59 @@ describe('issuing by FEFO', () => {
       });
     });
   });
+
+  it("will not issue from another organisation's location through issue_stock_fefo", async () => {
+    // Task 7 (W4). This function's waiver cited "refuses without issue_stock"
+    // and the selection test, neither of which hands it a foreign identifier.
+    // The victim's item and the victim's location are each substituted alone,
+    // because with both foreign only whichever check runs first is exercised.
+    // Each must be refused exactly as an absent one is (no existence oracle),
+    // and the victim's stock must not move.
+    await withRollback(async (client) => {
+      const a = await seedWith(client, ALL);
+      const b = await seedWith(client, ALL);
+      let victim = { itemId: '', siteId: '' };
+      await asUser(client, b.userId, async () => {
+        victim = await seedBatchItem(client, 'FE-X1');
+        await receiveBatch(client, victim.itemId, victim.siteId, 'LOT-V', '2099-01-31', 10);
+      });
+      await asUser(client, a.userId, async () => {
+        const own = await seedBatchItem(client, 'FE-X2');
+        await receiveBatch(client, own.itemId, own.siteId, 'LOT-A', '2099-01-31', 10);
+        // Positive control: the same call on the attacker's own stock succeeds,
+        // so the refusals below come from the scope checks, not from something
+        // upstream of them such as the reason code or the permission.
+        const issued = await client.query(
+          `select public.issue_stock_fefo($1,$2,1,'used',$3) as id`,
+          [own.itemId, own.siteId, randomUUID()],
+        );
+        expect(issued.rows).toHaveLength(1);
+
+        const issue = (itemId: string, siteId: string) =>
+          expectRejection(
+            client,
+            `select * from public.issue_stock_fefo($1,$2,1,'used',$3)`,
+            [itemId, siteId, randomUUID()],
+          );
+        const foreignItem = await issue(victim.itemId, own.siteId);
+        const absentItem = await issue(randomUUID(), own.siteId);
+        const foreignSite = await issue(own.itemId, victim.siteId);
+        const absentSite = await issue(own.itemId, randomUUID());
+        for (const e of [foreignItem, absentItem, foreignSite, absentSite]) {
+          expect((e as Error & { code?: string }).code).not.toBe('42883');
+        }
+        expect(foreignItem.message).toBe(absentItem.message);
+        expect(foreignSite.message).toBe(absentSite.message);
+      });
+      const held = await asOwner(client, async () => {
+        const { rows } = await client.query(
+          `select coalesce(sum(quantity), 0)::int as q from public.stock_holdings
+            where location_id = $1 and item_id = $2`,
+          [victim.siteId, victim.itemId],
+        );
+        return rows[0].q as number;
+      });
+      expect(held).toBe(10);
+    });
+  });
 });

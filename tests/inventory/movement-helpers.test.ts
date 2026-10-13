@@ -152,6 +152,56 @@ describe('resolve_required_permission', () => {
       });
     });
   });
+
+  it('answers a foreign location exactly as an absent one', async () => {
+    // Task 7 (W4). Client-callable: it resolves sites through site_of, which
+    // derives the caller's organisation, so another organisation's locations
+    // must yield what absent ones do and reveal nothing about its sites. Each
+    // answer is a key or an error, captured either way: a foreign id that
+    // raised where an absent one returned a key would itself be an oracle.
+    // Foreign ids are tried on both sides together and on each side alone.
+    await withRollback(async (client) => {
+      const a = await seedWith(client, ALL);
+      const b = await seedWith(client, ALL);
+      let siteA = '';
+      let siteB1 = '';
+      let siteB2 = '';
+      await asUser(client, b.userId, async () => {
+        siteB1 = (await client.query(
+          `select public.create_location(null,'site','B1','Africa/Johannesburg') as id`)).rows[0].id;
+        siteB2 = (await client.query(
+          `select public.create_location(null,'site','B2','Africa/Johannesburg') as id`)).rows[0].id;
+      });
+      await asUser(client, a.userId, async () => {
+        siteA = (await client.query(
+          `select public.create_location(null,'site','A1','Africa/Johannesburg') as id`)).rows[0].id;
+      });
+      const answer = async (from: string, to: string) => {
+        await client.query('savepoint rrp');
+        try {
+          const { rows } = await client.query(
+            `select steward_private.resolve_required_permission('transfer_out',$1,$2) as k`,
+            [from, to],
+          );
+          await client.query('release savepoint rrp');
+          return `key: ${rows[0].k}`;
+        } catch (error) {
+          await client.query('rollback to savepoint rrp');
+          return `error: ${(error as Error).message}`;
+        }
+      };
+      await asUser(client, a.userId, async () => {
+        expect(await answer(siteB1, siteB2)).toBe(await answer(randomUUID(), randomUUID()));
+        expect(await answer(siteA, siteB1)).toBe(await answer(siteA, randomUUID()));
+        expect(await answer(siteB1, siteA)).toBe(await answer(randomUUID(), siteA));
+      });
+      // Positive control: asked by their own organisation, the same two sites
+      // ARE different sites, so the equalities above are not vacuous.
+      await asUser(client, b.userId, async () => {
+        expect(await answer(siteB1, siteB2)).toBe('key: transfer_between_sites');
+      });
+    });
+  });
 });
 
 describe('next_serial_state', () => {

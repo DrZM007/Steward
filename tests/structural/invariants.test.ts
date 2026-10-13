@@ -7,7 +7,11 @@
  */
 
 import { describe, it, expect, afterAll } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pool, withRollback } from '../helpers/db';
+
+const ROOT = join(import.meta.dirname, '..', '..');
 
 afterAll(async () => {
   await pool.end();
@@ -838,147 +842,268 @@ describe('structural invariants', () => {
       //     The last two confirm the "not granted to any client role"
       //     argument empirically rather than by assertion. No victim row was
       //     written or read.
-      const covered = [
-        'apply_holding_delta',
-        'assign_role',
-        'begin_owner_elevation',
-        // Task 6 transfer write functions (20261013131000). Cross-scope coverage
-        // in tests/inventory/transfers.test.ts:
-        //   cancel_transfer, receive_transfer, write_off_transfer
-        //       — "refuses another organisation transfer to every transfer
-        //         function, as it refuses an absent one" (foreign and absent ids
-        //         must produce the same message, the oracle case).
-        //   dispatch_transfer
-        //       — "refuses a destination belonging to another organisation at
-        //         dispatch". Item, batch and serial are re-validated by
-        //         record_movement_impl, covered as for record_movement.
-        'cancel_transfer',
-        // The D7 movement helpers (20260820300000). Each is a pure decision
-        // over values the caller already supplied, or an org-scoped lookup
-        // through site_timezone; none reveals anything a caller could not
-        // already reach. Covered directly by
-        // tests/inventory/movement-helpers.test.ts, which is the point of
-        // extracting them — the in-transit permission fallback now has a test
-        // rather than only a comment.
-        'check_batch_expiry',
-        'convert_quantity',
-        'create_batch',
-        'create_item',
-        // Item catalogue additions, in tests/inventory/item-attributes.test.ts:
-        //   create_item_category  — "will not attach another organisation's
-        //                            category to an item"
-        //   define_item_attribute — takes no entity identifier; its scoping is
-        //                            proven by "scopes attribute definitions
-        //                            per organisation"
-        //   validate_item_attributes — internal, not granted to any client
-        //                            role; derives the organisation itself
-        'create_item_category',
-        'create_location',
-        'create_reason_code',
-        'create_serial',
-        'create_unit_of_measure',
-        'deactivate_item',
-        'define_item_attribute',
-        'dispatch_transfer',
-        'has_permission',
-        'is_elevated_for',
-        'is_member_of',
-        // FEFO, in tests/inventory/fefo.test.ts:
-        //   select_batches_fefo — "will not select from another
-        //                          organisation's location"
-        //   issue_stock_fefo    — issues only through record_movement, which
-        //                          re-validates every identifier; its own
-        //                          scoping is proven by "refuses without
-        //                          issue_stock" and the selection test above.
-        'issue_stock_fefo',
-        // D2 pagination (20260907100000, 20260907110000). Cross-scope coverage
-        // lives in tests/inventory/pagination.test.ts, and each entry names the
-        // test exercising THE CROSS-ORG CASE, not a nearby one:
-        //   list_audit_log       — "shows list_audit_log only the caller
-        //                        organisation rows". It takes no entity
-        //                        identifier, so its cross-scope risk is a
-        //                        missing predicate rather than a foreign
-        //                        argument: running as postgres under BYPASSRLS,
-        //                        nothing outside its own body limits what it
-        //                        returns. The test seeds a second organisation
-        //                        and asserts none of its rows come back.
-        //   list_stock_holdings  — "refuses a foreign location to
-        //                        list_stock_holdings, indistinguishably from an
-        //                        absent one".
-        //   list_stock_movements — "answers identically for a foreign item and
-        //                        an item that does not exist". The oracle case
-        //                        rather than merely the refusal case: a foreign
-        //                        identifier and an absent one must produce the
-        //                        same message, or the function enumerates
-        //                        another tenant's catalogue.
-        //   list_stock_movements_by_seq — "does not leak another organisation
-        //                        via a seq cursor harvested from it". seq is
-        //                        GLOBALLY unique rather than per organisation,
-        //                        so a cursor from a victim's movement is
-        //                        meaningful input here in a way a per-org
-        //                        counter would not be; the test hands the
-        //                        attacker exactly that value.
-        'list_audit_log',
-        'list_stock_holdings',
-        'list_stock_movements',
-        'list_stock_movements_by_seq',
-        // Task 6 list functions (20261013120000), in tests/inventory/transfers.test.ts:
-        //   list_transfer_discrepancies — "refuses another organisation transfer
-        //                        to list_transfer_discrepancies, indistinguishably
-        //                        from an absent one".
-        //   list_transfers       — "shows list_transfers only the caller
-        //                        organisation transfers" (the missing-predicate
-        //                        risk, as for list_audit_log) and "refuses a
-        //                        cursor from another organisation exactly as it
-        //                        refuses an absent one" (the oracle case).
-        'list_transfer_discrepancies',
-        'list_transfers',
-        'next_serial_state',
-        // reactivate_serial — "will not reactivate another organisation's
-        //                      serial", in tests/inventory/serial-lifecycle.test.ts
-        'reactivate_serial',
-        'receive_transfer',
-        'reconcile_holdings',
-        // reconcile_holdings_full — whole-organisation scan, NOT granted to
-        //   any client role. Asserted by "reconcile_holdings_full is not
-        //   callable by any client role" in
-        //   tests/inventory/reconciliation-scale.test.ts, not claimed here.
-        'reconcile_holdings_full',
-        'record_movement',
-        // record_movement_impl — the full ledger write, carrying
-        //   p_operation_id. NOT granted to any client role, which is asserted
-        //   by "record_movement_impl is not callable by any client role" in
-        //   tests/inventory/ledger-integrity.test.ts rather than claimed here.
-        //   Its cross-scope behaviour is the same as record_movement's, which
-        //   delegates to it, and is covered by "will not move stock at another
-        //   organisation's location" in tests/inventory/movements.test.ts.
-        'record_movement_impl',
-        // resolve_reason_code — derives the organisation from auth.uid(). It
-        //   briefly took p_org_id and was a cross-tenant existence oracle over
-        //   another organisation's reason-code vocabulary; the gate below
-        //   caught it before it reached a passing suite. Covered by "does not
-        //   reveal another organisation's reason-code vocabulary" in
-        //   tests/inventory/spec-conformance.test.ts.
-        'resolve_reason_code',
-        'resolve_required_permission',
-        'reverse_movement',
-        'select_batches_fefo',
-        'set_unit_conversion',
-        'site_of',
-        'site_timezone',
-        'update_item',
-        'validate_item_attributes',
-        // Pure function of its integer argument: no lookup, no caller state, no
-        // entity identifier, so there is no foreign identifier to hand it. Its
-        // behaviour is covered by "refuses a limit above the ceiling rather
-        // than clamping it" AND "accepts a limit at the ceiling" — both halves,
-        // because a guard that only ever blocks is an outage.
-        'validate_page_limit',
-        'validate_serial_placement',
-        'write_audit',
-        'write_off_transfer',
-      ];
-      expect(rows.map((r) => r.proname)).toEqual(covered);
+      // TASK 7 (W4), 2026-10-13: the list above was prose. Each entry is now a
+      // CHECKED CLAIM in one of four forms, and the gate verifies every one:
+      //   test               — an it(...) title that must exist in the named file
+      //   notClientCallable  — a test title, AND the catalogue must confirm no
+      //                        client role can execute the function
+      //   noEntityId         — a reason, AND the catalogue must confirm the
+      //                        function takes no uuid parameter at all
+      //   argued             — a written argument, plus the title of the test
+      //                        that pins the behaviour the argument rests on
+      // The audit that produced this map found three client-callable helpers
+      // that read another organisation's rows (fixed in 20261013140000) and
+      // four functions whose waiver had no test behind it (tests added).
+      type Coverage =
+        | { test: string; file: string }
+        | { notClientCallable: string; file: string }
+        | { noEntityId: string }
+        | { argued: string; test: string; file: string };
+      const F = {
+        audit: 'tests/foundation/audit.test.ts',
+        bs: 'tests/inventory/batches-serials.test.ts',
+        fefo: 'tests/inventory/fefo.test.ts',
+        items: 'tests/inventory/items.test.ts',
+        li: 'tests/inventory/ledger-integrity.test.ts',
+        loc: 'tests/foundation/locations.test.ts',
+        mh: 'tests/inventory/movement-helpers.test.ts',
+        mov: 'tests/inventory/movements.test.ts',
+        orgs: 'tests/foundation/organisations.test.ts',
+        owner: 'tests/foundation/owner.test.ts',
+        pag: 'tests/inventory/pagination.test.ts',
+        perm: 'tests/foundation/permissions.test.ts',
+        rc: 'tests/inventory/reason-codes.test.ts',
+        rs: 'tests/inventory/reconciliation-scale.test.ts',
+        sc: 'tests/inventory/spec-conformance.test.ts',
+        sl: 'tests/inventory/serial-lifecycle.test.ts',
+        ti: 'tests/inventory/tenant-isolation.test.ts',
+        tr: 'tests/inventory/transfers.test.ts',
+        uom: 'tests/inventory/units-of-measure.test.ts',
+      };
+      const EVERY_TRANSFER_FN =
+        'refuses another organisation transfer to every transfer function, as it refuses an absent one';
+      const MOVEMENT_HELPERS = 'keeps the movement helpers that read rows by id away from every client role';
+      const OTHER_INTERNAL = 'keeps the other internal helpers away from every client role';
+      const SCOPE_COVERAGE: Record<string, Coverage[]> = {
+        // Takes p_org_id; the exception is argued in 20260820180000 and in its
+        // function comment. Reachable only from the movement functions, which
+        // have already derived the organisation.
+        apply_holding_delta: [{ notClientCallable: OTHER_INTERNAL, file: F.li }],
+        assign_role: [{ test: 'refuses to assign a role belonging to another organisation', file: F.perm }],
+        begin_owner_elevation: [
+          {
+            argued:
+              'Takes p_org_id because an owner entering an organisation is by definition not a '
+              + 'member of it; the caller must be in steward_private.platform_owners instead.',
+            test: 'refuses elevation to a non-owner',
+            file: F.owner,
+          },
+          { test: 'refuses elevation from a member of the target organisation who is not an owner', file: F.owner },
+        ],
+        // Task 6 transfer write functions (20261013131000). The every-function
+        // test demands that a foreign id and an absent one produce the same
+        // message (the oracle case). dispatch_transfer's item, batch and serial
+        // are re-validated by record_movement_impl, covered as for
+        // record_movement.
+        cancel_transfer: [{ test: EVERY_TRANSFER_FN, file: F.tr }],
+        // The D7 helpers (20260820300000) were granted to authenticated on the
+        // argument that they "reveal nothing a caller could not already reach".
+        // Three of them looked rows up by id with no organisation filter and
+        // did reveal another organisation's rows; they are internal since
+        // 20261013140000, and movement-helpers.test.ts calls them through
+        // asDefinerFor.
+        check_batch_expiry: [{ notClientCallable: MOVEMENT_HELPERS, file: F.li }],
+        convert_quantity: [
+          { test: "will not convert using another organisation's conversion", file: F.uom },
+          // The p_item_id added by C4 (20261006090000).
+          { test: 'refuses an item from another organisation', file: F.uom },
+        ],
+        create_batch: [{ test: "will not create a batch against another organisation's item", file: F.bs }],
+        create_item: [{ test: 'rejects an item whose base unit belongs to another organisation', file: F.items }],
+        create_item_category: [{ noEntityId: 'Takes a name and a flag; the organisation is derived.' }],
+        create_location: [{ test: 'rejects a parent belonging to another organisation', file: F.loc }],
+        create_reason_code: [
+          { test: "will not scope a reason code to another organisation's location", file: F.rc },
+        ],
+        create_serial: [{ test: "will not create a serial against another organisation's item", file: F.bs }],
+        create_unit_of_measure: [
+          { noEntityId: 'Takes a code, a name and a flag; scoping proven by "unit of measure codes are unique per organisation, not global".' },
+        ],
+        deactivate_item: [{ test: "will not deactivate another organisation's item", file: F.items }],
+        define_item_attribute: [
+          { noEntityId: 'Takes a key, label, type and flag; scoping proven by "scopes attribute definitions per organisation".' },
+        ],
+        dispatch_transfer: [{ test: 'refuses a destination belonging to another organisation at dispatch', file: F.tr }],
+        // The scope check itself.
+        has_permission: [
+          { test: 'denies an organisation-wide permission at another organisation location', file: F.loc },
+        ],
+        is_elevated_for: [
+          {
+            argued: 'A predicate about the CALLER ("am I elevated into X"): one boolean the caller already knows.',
+            test: 'does not elevate an owner for a different organisation',
+            file: F.owner,
+          },
+        ],
+        is_member_of: [
+          {
+            argued: 'A predicate about the CALLER ("am I a member of X"): one boolean the caller already knows.',
+            test: 'answers alike for a foreign organisation and one that does not exist',
+            file: F.orgs,
+          },
+        ],
+        // Its earlier waiver cited "refuses without issue_stock" and the
+        // selection test, neither of which hands it a foreign identifier.
+        issue_stock_fefo: [
+          { test: "will not issue from another organisation's location through issue_stock_fefo", file: F.fefo },
+        ],
+        // D2 pagination (20260907100000, 20260907110000). list_audit_log (and
+        // list_transfers below) take no foreign id for their row filter, so the
+        // risk is a missing predicate: running as postgres under BYPASSRLS,
+        // nothing outside the body limits what they return, and the test seeds
+        // a second organisation and asserts none of its rows come back. The
+        // others are the oracle case: foreign and absent must answer alike. seq
+        // is GLOBALLY unique, so a cursor harvested from a victim's movement is
+        // meaningful input to list_stock_movements_by_seq.
+        list_audit_log: [{ test: 'shows list_audit_log only the caller organisation rows', file: F.pag }],
+        list_stock_holdings: [
+          { test: 'refuses a foreign location to list_stock_holdings, indistinguishably from an absent one', file: F.pag },
+        ],
+        list_stock_movements: [
+          { test: 'answers identically for a foreign item and an item that does not exist', file: F.pag },
+        ],
+        list_stock_movements_by_seq: [
+          { test: 'does not leak another organisation via a seq cursor harvested from it', file: F.pag },
+        ],
+        list_transfer_discrepancies: [
+          {
+            test: 'refuses another organisation transfer to list_transfer_discrepancies, indistinguishably from an absent one',
+            file: F.tr,
+          },
+        ],
+        list_transfers: [
+          { test: 'shows list_transfers only the caller organisation transfers', file: F.tr },
+          { test: 'refuses a cursor from another organisation exactly as it refuses an absent one', file: F.tr },
+        ],
+        next_serial_state: [{ notClientCallable: MOVEMENT_HELPERS, file: F.li }],
+        reactivate_serial: [{ test: "will not reactivate another organisation's serial", file: F.sl }],
+        receive_transfer: [{ test: EVERY_TRANSFER_FN, file: F.tr }],
+        reconcile_holdings: [
+          { test: "will not reconcile another organisation's location", file: F.rs },
+          { test: "will not reconcile another organisation's holdings", file: F.mov },
+        ],
+        // A whole-organisation scan taking p_org_id.
+        reconcile_holdings_full: [
+          { notClientCallable: 'reconcile_holdings_full is not callable by any client role', file: F.rs },
+        ],
+        record_movement: [{ test: "will not move stock at another organisation's location", file: F.mov }],
+        // The full ledger write, carrying p_operation_id and p_transfer_id. Its
+        // cross-scope behaviour is record_movement's, which delegates to it.
+        record_movement_impl: [
+          { notClientCallable: 'record_movement_impl is not callable by any client role', file: F.li },
+        ],
+        // It briefly took p_org_id and was a cross-tenant existence oracle over
+        // another organisation's reason-code vocabulary; this gate caught it
+        // before it reached a passing suite.
+        resolve_reason_code: [
+          { test: "does not reveal another organisation's reason-code vocabulary", file: F.sc },
+        ],
+        resolve_required_permission: [{ test: 'answers a foreign location exactly as an absent one', file: F.mh }],
+        reverse_movement: [{ test: "will not reverse another organisation's movement", file: F.mov }],
+        select_batches_fefo: [{ test: "will not select from another organisation's location", file: F.fefo }],
+        set_unit_conversion: [
+          { test: "rejects a conversion referencing another organisation's unit", file: F.uom },
+        ],
+        site_of: [{ test: 'refuses a location belonging to another organisation', file: F.ti }],
+        site_timezone: [{ test: 'refuses a location belonging to another organisation', file: F.ti }],
+        update_item: [{ test: "will not update another organisation's item", file: F.items }],
+        validate_item_attributes: [{ notClientCallable: OTHER_INTERNAL, file: F.li }],
+        // A pure function of its integer argument. Both halves of its behaviour
+        // are covered in pagination.test.ts ("refuses a limit above the ceiling
+        // rather than clamping it", "accepts a limit at the ceiling"), because a
+        // guard that only ever blocks is an outage.
+        validate_page_limit: [{ notClientCallable: OTHER_INTERNAL, file: F.li }],
+        validate_serial_placement: [{ notClientCallable: MOVEMENT_HELPERS, file: F.li }],
+        write_audit: [
+          {
+            argued:
+              'Derives the organisation and the actor itself, so an entry can only land in the '
+              + "caller's own organisation, attributed to the caller. Whether clients should write "
+              + 'audit entries at all is for the Task 8 pass.',
+            test: 'cannot be forged: actor_user_id is derived, never supplied',
+            file: F.audit,
+          },
+        ],
+        write_off_transfer: [{ test: EVERY_TRANSFER_FN, file: F.tr }],
+      };
+
+      // Exact equality with the catalogue: a new definer function fails this
+      // gate until it is mapped.
+      expect(rows.map((r) => r.proname)).toEqual(Object.keys(SCOPE_COVERAGE).sort());
+
+      // Every cited title must exist, as an it(...) title in the named file.
+      const TITLE = /\bit\(\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/g;
+      const titles = new Map<string, Set<string>>();
+      const titlesIn = (file: string) => {
+        if (!titles.has(file)) {
+          const src = readFileSync(join(ROOT, file), 'utf8');
+          titles.set(file, new Set([...src.matchAll(TITLE)].map((m) => m[2].replace(/\\(.)/g, '$1'))));
+        }
+        return titles.get(file)!;
+      };
+      const uncited = (map: Record<string, Coverage[]>) => {
+        const missing: string[] = [];
+        for (const [fn, entries] of Object.entries(map)) {
+          for (const e of entries) {
+            const title = 'notClientCallable' in e ? e.notClientCallable : 'test' in e ? e.test : null;
+            if (title !== null && 'file' in e && !titlesIn(e.file).has(title)) {
+              missing.push(`${fn}: "${title}" is not a test in ${e.file}`);
+            }
+          }
+        }
+        return missing;
+      };
+      expect(uncited(SCOPE_COVERAGE)).toEqual([]);
+      // Negative control: a citation of a test that does not exist is caught.
+      expect(uncited({ probe: [{ test: 'no test has this title', file: F.mov }] })).toHaveLength(1);
+
+      // The two catalogue-checkable claims are checked against the catalogue.
+      const facts = new Map(
+        (
+          await client.query(`
+            select p.proname,
+                   has_function_privilege('authenticated', p.oid, 'execute')
+                     or has_function_privilege('anon', p.oid, 'execute') as client_callable,
+                   exists (select 1 from unnest(p.proargtypes) t where t = 'uuid'::regtype) as takes_uuid
+            from pg_proc p
+            join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname in ('public','steward_private') and p.prosecdef and p.pronargs > 0
+          `)
+        ).rows.map((r) => [r.proname as string, r]),
+      );
+      expect(facts.size).toBe(rows.length);
+      const falseClaims = (map: Record<string, Coverage[]>) =>
+        Object.entries(map).flatMap(([fn, entries]) =>
+          entries.flatMap((e) => {
+            const f = facts.get(fn);
+            if (!f) return [`${fn} has no catalogue facts to check its claim against`];
+            if ('notClientCallable' in e && f.client_callable) return [`${fn} claims not client-callable but is`];
+            if ('noEntityId' in e && f.takes_uuid) return [`${fn} claims no entity identifier but takes a uuid`];
+            return [];
+          }),
+        );
+      expect(falseClaims(SCOPE_COVERAGE)).toEqual([]);
+      // Negative control: two deliberate lies about a function that IS
+      // client-callable and DOES take a uuid must both be caught, so the check
+      // above cannot pass because the facts query matched nothing.
+      expect(
+        falseClaims({
+          record_movement: [{ notClientCallable: 'x', file: F.mov }, { noEntityId: 'x' }],
+        }),
+      ).toEqual([
+        'record_movement claims not client-callable but is',
+        'record_movement claims no entity identifier but takes a uuid',
+      ]);
     });
   });
 

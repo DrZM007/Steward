@@ -141,4 +141,30 @@ describe('organisations', () => {
       }
     });
   });
+
+  it('answers alike for a foreign organisation and one that does not exist', async () => {
+    // Task 7 (W4). is_member_of is a predicate about the CALLER. Asked about
+    // another organisation it must answer exactly as for one that does not
+    // exist, or it is an existence oracle over organisations.
+    await withRollback(async (client) => {
+      const mine = randomUUID();
+      const theirs = randomUUID();
+      const userId = randomUUID();
+      await client.query(
+        `insert into public.organisations (id,name) values ($1,'Mine'),($2,'Theirs')`,
+        [mine, theirs],
+      );
+      await client.query(
+        `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)`,
+        [mine, userId],
+      );
+      await asUser(client, userId, async () => {
+        const ask = async (org: string) =>
+          (await client.query(`select steward_private.is_member_of($1) as m`, [org])).rows[0].m;
+        expect(await ask(mine)).toBe(true); // positive control
+        expect(await ask(theirs)).toBe(false);
+        expect(await ask(randomUUID())).toBe(false);
+      });
+    });
+  });
 });

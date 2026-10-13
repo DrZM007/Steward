@@ -289,6 +289,30 @@ describe('operation_id cannot be set by a client', () => {
     });
   });
 
+  it('keeps the other internal helpers away from every client role', async () => {
+    // Task 7 (W4). These waivers said "not granted to any client role" with no
+    // test behind the claim. apply_holding_delta takes p_org_id and must never
+    // be client-callable; validate_item_attributes and validate_page_limit are
+    // reachable only from functions that have already derived the organisation.
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select p.proname,
+               has_function_privilege('authenticated', p.oid, 'execute') as authed,
+               has_function_privilege('anon', p.oid, 'execute') as anon
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'steward_private'
+          and p.proname in ('apply_holding_delta', 'validate_item_attributes', 'validate_page_limit')
+        order by 1
+      `);
+      expect(rows.map((r) => r.proname)).toEqual([
+        'apply_holding_delta',
+        'validate_item_attributes',
+        'validate_page_limit',
+      ]);
+      expect(rows.filter((r) => r.authed || r.anon).map((r) => r.proname)).toEqual([]);
+    });
+  });
+
   it('cannot read another organisation batch expiry through check_batch_expiry', async () => {
     // The leak itself, as a regression: the attacker holds no permissions and
     // knows only the victim batch's id.
