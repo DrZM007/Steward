@@ -162,6 +162,28 @@ describe('locations', () => {
     });
   });
 
+  it('refuses to create an in-transit location, because those are system-owned', async () => {
+    // Task 6 Phase 0 (docs/superpowers/plans/2026-10-13-task-6-transfers.md §3). The in-transit
+    // permission rule treats a null-site location as the system in-transit location, so a
+    // caller able to create one could route stock between sites without
+    // transfer_between_sites. Reproduced live 2026-10-13 before this fix.
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ['manage_locations']);
+      await asUser(client, userId, async () => {
+        const error = await expectRejection(
+          client,
+          `select public.create_location(null,'in_transit','Home-made transit')`,
+        );
+        const code = (error as Error & { code?: string }).code;
+        expect(code).not.toBe('42883');
+        expect(code).toBe('42501');
+        expect(error.message).toMatch(/system-owned/);
+        // The guard must not block ordinary roots: a site still creates.
+        await client.query(`select public.create_location(null,'site','Still fine','Africa/Johannesburg')`);
+      });
+    });
+  });
+
   it('rejects an unknown timezone', async () => {
     await withRollback(async (client) => {
       const { userId } = await seedWith(client, ['manage_locations']);

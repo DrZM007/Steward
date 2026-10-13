@@ -388,6 +388,100 @@ describe('expiry on issue', () => {
   });
 });
 
+/** An in-transit location inserted as the owner, the only way one can exist before Task 6 Phase 1. */
+async function systemTransit(client: PoolClient, orgId: string) {
+  const { rows } = await client.query(
+    `insert into public.locations (org_id,parent_id,kind,name,path)
+     values ($1,null,'in_transit','In transit',
+             replace(gen_random_uuid()::text,'-','_')::ltree)
+     returning id`,
+    [orgId],
+  );
+  return rows[0].id as string;
+}
+
+describe('in-transit is reachable only through a transfer', () => {
+  it('refuses a receipt into, or an issue out of, an in-transit location', async () => {
+    await withRollback(async (client) => {
+      const { orgId, userId } = await seedWith(client, ALL);
+      const transit = await systemTransit(client, orgId);
+      await asUser(client, userId, async () => {
+        const item = await seedItem(client, 'IT-01');
+        for (const [from, to, type] of [
+          [null, transit, 'receipt'],
+          [transit, null, 'issue'],
+        ] as const) {
+          const error = await expectRejection(
+            client,
+            `select public.record_movement($1,$2,$3,5,$4::public.movement_type,'purchase',null,null,$5)`,
+            [item, from, to, type, randomUUID()],
+          );
+          expect((error as Error & { code?: string }).code).toBe('42501');
+          expect(error.message).toMatch(/in-transit/);
+        }
+      });
+    });
+  });
+
+  it('cannot route a cross-site move through in-transit without transfer_between_sites', async () => {
+    // The escalation reproduced on 2026-10-13 (Task 6 plan §3): stock moved site A -> a
+    // home-made in-transit location -> site B by a caller holding only transfer_within_site.
+    // Both routes must now be closed: making the waypoint, and using one that exists.
+    await withRollback(async (client) => {
+      const { orgId, userId } = await seedWith(client, [
+        'manage_locations',
+        'manage_item_catalogue',
+        'receive_stock',
+        'transfer_within_site',
+      ]);
+      const transit = await systemTransit(client, orgId);
+      await asUser(client, userId, async () => {
+        const item = await seedItem(client, 'IT-02');
+        const siteA = await seedSite(client, 'Site A IT-02');
+        const siteB = await seedSite(client, 'Site B IT-02');
+        const deptA = (await client.query(
+          `select public.create_location($1,'department','Dept A') as id`, [siteA])).rows[0].id;
+        const deptB = (await client.query(
+          `select public.create_location($1,'department','Dept B') as id`, [siteB])).rows[0].id;
+        await client.query(
+          `select public.record_movement($1,null,$2,10,'receipt','purchase',null,null,$3)`,
+          [item, deptA, randomUUID()],
+        );
+
+        // Control: the direct cross-site transfer is refused for want of the key.
+        const direct = await expectRejection(
+          client,
+          `select public.record_movement($1,$2,$3,10,'transfer_out','transfer',null,null,$4)`,
+          [item, deptA, deptB, randomUUID()],
+        );
+        expect(direct.message).toMatch(/transfer_between_sites/);
+
+        const made = await expectRejection(
+          client,
+          `select public.create_location(null,'in_transit','Home-made transit')`,
+        );
+        expect((made as Error & { code?: string }).code).toBe('42501');
+
+        const viaTransit = await expectRejection(
+          client,
+          `select public.record_movement($1,$2,$3,10,'transfer_out','transfer',null,null,$4)`,
+          [item, deptA, transit, randomUUID()],
+        );
+        expect((viaTransit as Error & { code?: string }).code).toBe('42501');
+        expect(viaTransit.message).toMatch(/in-transit/);
+      });
+      const { rows } = await client.query(
+        `select coalesce(sum(quantity), 0)::int as held from public.stock_holdings
+          where item_id = (select id from public.items where org_id = $1 and code = 'IT-02')
+            and location_id <> (select l.id from public.locations l
+                                 where l.org_id = $1 and l.name = 'Dept A')`,
+        [orgId],
+      );
+      expect(rows[0].held).toBe(0);
+    });
+  });
+});
+
 describe('transfers', () => {
   it('refuses a one-sided transfer', async () => {
     // Shipped reachable in Task 5 before the transfer state machine existed,
