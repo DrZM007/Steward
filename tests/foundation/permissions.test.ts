@@ -178,6 +178,47 @@ describe('permissions', () => {
     });
   });
 
+  it('refuses a scope location belonging to another organisation, exactly as an absent one', async () => {
+    // Task 8 (2026-10-13), found by the cross-tenant probe. assign_role checked
+    // the role, the target member and the caller's own scope, but never that
+    // the scope location belongs to the caller's organisation, and the foreign
+    // key names locations(id) without org_id. An org-wide manage_users holder
+    // could store an assignment in their own organisation scoped to another
+    // organisation's location, which then pinned that location against
+    // deletion, while an absent id failed on the foreign key instead: an
+    // existence oracle over every tenant's location ids.
+    await withRollback(async (client) => {
+      const a = await seedOrgWithRole(client, ['manage_users', 'receive_stock']);
+      const b = await seedOrgWithRole(client, ['receive_stock']);
+      const target = await addMember(client, a.orgId);
+      const roleId = await createRole(client, a.orgId, ['receive_stock']);
+      const ownSite = await createSite(client, a.orgId);
+      const foreignSite = await createSite(client, b.orgId);
+
+      await asUser(client, a.userId, async () => {
+        const assign = (scope: string) =>
+          expectRejection(client, `select public.assign_role($1,$2,$3)`, [target, roleId, scope]);
+        const foreign = await assign(foreignSite);
+        const absent = await assign(randomUUID());
+        expect((foreign as Error & { code?: string }).code).toBe('42704');
+        expect(foreign.message).toBe(absent.message);
+        // Positive control: the same assignment scoped to the caller's own
+        // site succeeds, so the refusals come from the location check.
+        const { rows } = await client.query(`select public.assign_role($1,$2,$3) as id`, [
+          target,
+          roleId,
+          ownSite,
+        ]);
+        expect(rows[0].id).toBeTruthy();
+      });
+      const { rows } = await client.query(
+        `select count(*)::int as n from public.role_assignments where scope_location_id = $1`,
+        [foreignSite],
+      );
+      expect(rows[0].n).toBe(0);
+    });
+  });
+
   it('refuses to assign a role to a user outside the organisation', async () => {
     await withRollback(async (client) => {
       const a = await seedOrgWithRole(client, ['manage_users', 'receive_stock']);
@@ -304,6 +345,86 @@ describe('scope and tenancy isolation', () => {
           locationId,
         ]);
         expect(rows[0].id).toBeTruthy();
+      });
+    });
+  });
+
+  it('refuses to grant a permission at a scope where the assigner does not hold it, even to themselves', async () => {
+    // Task 8 (2026-10-13). The escalation check compared the role's keys with
+    // every key the assigner held ANYWHERE. A user admin for one location who
+    // could issue stock only at another could grant issue_stock where they
+    // manage users, to a colleague or to themselves; an organisation-wide
+    // user admin could do the same organisation-wide. Spec 7.5 has two halves,
+    // no permission you do not hold and no scope you do not hold, and they
+    // apply to every key in the role, not only to manage_users.
+    await withRollback(async (client) => {
+      const orgId = randomUUID();
+      const admin = randomUUID();
+      const orgAdmin = randomUUID();
+      await client.query(`insert into public.organisations (id,name) values ($1,'Org')`, [orgId]);
+      const site = await createSite(client, orgId);
+      const lab = await createSite(client, orgId);
+      const pharmacy = await createSite(client, orgId);
+      const ward = randomUUID();
+      await client.query(
+        `insert into public.locations (id, org_id, parent_id, kind, name, path)
+         values ($1, $2, $3, 'department', 'Ward',
+                 ((select path::text from public.locations where id = $3) || '.'
+                   || steward_private.uuid_to_label($1))::ltree)`,
+        [ward, orgId, site],
+      );
+      await client.query(
+        `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true),($1,$3,true)`,
+        [orgId, admin, orgAdmin],
+      );
+      const target = await addMember(client, orgId);
+      const userAdmin = await createRole(client, orgId, ['manage_users']);
+      const issuer = await createRole(client, orgId, ['issue_stock']);
+      const assign = (user: string, role: string, scope: string | null) =>
+        client.query(
+          `insert into public.role_assignments (org_id,user_id,role_id,scope_location_id)
+           values ($1,$2,$3,$4)`,
+          [orgId, user, role, scope],
+        );
+      // admin manages users at the lab and the ward, and issues stock only at
+      // the pharmacy and at the ward's parent site.
+      await assign(admin, userAdmin, lab);
+      await assign(admin, userAdmin, ward);
+      await assign(admin, issuer, pharmacy);
+      await assign(admin, issuer, site);
+      // orgAdmin manages users organisation-wide, and issues only at the pharmacy.
+      await assign(orgAdmin, userAdmin, null);
+      await assign(orgAdmin, issuer, pharmacy);
+
+      await asUser(client, admin, async () => {
+        for (const who of [target, admin]) {
+          const error = await expectRejection(client, `select public.assign_role($1,$2,$3)`, [
+            who,
+            issuer,
+            lab,
+          ]);
+          expect(error.message).toMatch(/cannot grant a permission you do not hold/i);
+        }
+        const { rows } = await client.query(
+          `select steward_private.has_permission('issue_stock', $1) as h`,
+          [lab],
+        );
+        expect(rows[0].h).toBe(false);
+        // Positive control: issue_stock held at the ward's parent site covers
+        // the ward, where admin also manages users, so this grant is allowed.
+        const granted = await client.query(`select public.assign_role($1,$2,$3) as id`, [
+          target,
+          issuer,
+          ward,
+        ]);
+        expect(granted.rows[0].id).toBeTruthy();
+      });
+      await asUser(client, orgAdmin, async () => {
+        const error = await expectRejection(client, `select public.assign_role($1,$2,null)`, [
+          target,
+          issuer,
+        ]);
+        expect(error.message).toMatch(/cannot grant a permission you do not hold/i);
       });
     });
   });

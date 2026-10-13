@@ -585,7 +585,6 @@ describe('structural invariants', () => {
     // shrink: a function that gains a comment, or is dropped, must leave it, so
     // the list cannot quietly go stale. No new definer function may join it.
     const FROZEN_UNCOMMENTED = [
-      'public.assign_role',
       'public.begin_owner_elevation',
       'public.create_batch',
       'public.create_item',
@@ -889,7 +888,15 @@ describe('structural invariants', () => {
         // function comment. Reachable only from the movement functions, which
         // have already derived the organisation.
         apply_holding_delta: [{ notClientCallable: OTHER_INTERNAL, file: F.li }],
-        assign_role: [{ test: 'refuses to assign a role belonging to another organisation', file: F.perm }],
+        assign_role: [
+          { test: 'refuses to assign a role belonging to another organisation', file: F.perm },
+          // Task 8 (20261013150000): the scope location was never checked
+          // against the caller's organisation.
+          {
+            test: 'refuses a scope location belonging to another organisation, exactly as an absent one',
+            file: F.perm,
+          },
+        ],
         begin_owner_elevation: [
           {
             argued:
