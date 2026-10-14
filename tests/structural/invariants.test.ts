@@ -1218,6 +1218,47 @@ describe('structural invariants', () => {
     });
   });
 
+  it('carries org_id in every foreign key between organisation-scoped tables', async () => {
+    // Task 8 A3 (2026-10-14). Every one of these keys used to reference its
+    // target by id alone, so only each function's own checks stopped a row in
+    // one organisation pointing into another, and assign_role's scope location
+    // did not check (20261013150000). A key on (org_id, column) referencing
+    // (org_id, id) makes that impossible on every path (20261014092000). One
+    // query text serves the gate, its coverage floor and its negative control.
+    await withRollback(async (client) => {
+      const TENANT_KEYS = `
+        select src.relname || '.' || con.conname as fk,
+               exists (
+                 select 1 from unnest(con.conkey) k(attnum)
+                 join pg_attribute a on a.attrelid = con.conrelid and a.attnum = k.attnum
+                 where a.attname = 'org_id'
+               ) as carries_org
+        from pg_constraint con
+        join pg_class src on src.oid = con.conrelid
+        join pg_class tgt on tgt.oid = con.confrelid
+        join pg_namespace n on n.oid = src.relnamespace
+        where con.contype = 'f' and n.nspname in ('public','steward_private')
+          and exists (select 1 from pg_attribute a where a.attrelid = src.oid
+                        and a.attname = 'org_id' and not a.attisdropped)
+          and exists (select 1 from pg_attribute a where a.attrelid = tgt.oid
+                        and a.attname = 'org_id' and not a.attisdropped)
+        order by 1
+      `;
+      const { rows } = await client.query(TENANT_KEYS);
+      expect(rows.length).toBeGreaterThanOrEqual(33); // 33 on 2026-10-14
+      expect(rows.filter((r) => !r.carries_org).map((r) => r.fk)).toEqual([]);
+
+      // Negative control: two organisation-scoped probe tables joined by id alone.
+      await client.query(`create table public.t8_fk_target (id uuid primary key, org_id uuid not null)`);
+      await client.query(`
+        create table public.t8_fk_source (
+          id uuid primary key, org_id uuid not null,
+          target_id uuid constraint t8_fk_source_target_fk references public.t8_fk_target (id))`);
+      const { rows: caught } = await client.query(TENANT_KEYS);
+      expect(caught.filter((r) => !r.carries_org).map((r) => r.fk)).toEqual(['t8_fk_source.t8_fk_source_target_fk']);
+    });
+  });
+
   it('refuses NaN in every numeric column', async () => {
     // Task 8 (2026-10-13). numeric accepts 'NaN', and Postgres sorts NaN above
     // every number, so a CHECK (quantity > 0) lets it through. A single NaN
