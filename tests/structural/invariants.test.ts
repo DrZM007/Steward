@@ -587,16 +587,8 @@ describe('structural invariants', () => {
     const FROZEN_UNCOMMENTED = [
       'public.begin_owner_elevation',
       'public.create_batch',
-      'public.create_item',
-      'public.create_item_category',
       'public.create_reason_code',
       'public.create_serial',
-      'public.create_unit_of_measure',
-      'public.deactivate_item',
-      'public.define_item_attribute',
-      'public.reactivate_serial',
-      'public.set_unit_conversion',
-      'public.update_item',
       'steward_private.block_deactivation_with_children',
       'steward_private.block_disposed_serial_revival',
       'steward_private.current_org_id',
@@ -607,7 +599,6 @@ describe('structural invariants', () => {
       'steward_private.is_platform_owner_safe',
       'steward_private.my_permissions',
       'steward_private.protect_system_reason_codes',
-      'steward_private.reconcile_holdings',
       'steward_private.reparent_descendants',
       'steward_private.seed_reason_codes',
       'steward_private.validate_item_attributes',
@@ -940,6 +931,8 @@ describe('structural invariants', () => {
         ],
         dispatch_transfer: [{ test: 'refuses a destination belonging to another organisation at dispatch', file: F.tr }],
         // The scope check itself.
+        // Task 8 A5 (20261014100000): organisation-wide checks; internal.
+        has_permission_org_wide: [{ notClientCallable: OTHER_INTERNAL, file: F.li }],
         has_permission: [
           { test: 'denies an organisation-wide permission at another organisation location', file: F.loc },
         ],
