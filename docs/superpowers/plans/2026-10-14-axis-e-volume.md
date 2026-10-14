@@ -4,7 +4,8 @@
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
 **Status:** **done 2026-10-14.** Approved as written ("Approve all") and run first, alone on the
-database. Results in §8; remedies in `2026-10-14-axis-e-remedies.md`, awaiting the author.
+database. Results in §8; remedies in `2026-10-14-axis-e-remedies.md`, built and measured the same
+day (its §7).
 **Date:** 2026-10-14
 **Source:** axis E of `docs/superpowers/plans/2026-10-13-task-8-adversarial-pass.md` (§3), and §7
 of `docs/superpowers/plans/2026-10-14-a4-detail-scoping.md`, which asked for the volume
@@ -257,7 +258,8 @@ extrapolations from rows read, not measurements.**
 ### 8.6 Follow-ups
 
 None is built by this plan. The remedies, with the evidence above, are in
-`docs/superpowers/plans/2026-10-14-axis-e-remedies.md` for the author's decision.
+`docs/superpowers/plans/2026-10-14-axis-e-remedies.md`: approved and built the same day (R1–R4,
+`20261014120000`–`123000`), and measured again with this harness; the comparison is that plan's §7.
 
 ---
 

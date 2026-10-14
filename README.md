@@ -55,8 +55,8 @@ foundation (organisations, permissions, locations, audit, the platform owner tie
 inventory core's items, batches, serials, units of measure, holdings, movement ledger, FEFO
 selection, keyset pagination, and transfers (dispatch and receipt through a system in-transit
 location), with structural gates that each prove they can fail, and an adversarial review of the
-core whose findings are all fixed. There are 74 migrations and 429 tests. Remedies for what the
-volume measurement found await a decision. The collaboration stage (requests, approvals,
+core whose findings are all fixed, including what a volume measurement found in the read paths.
+There are 78 migrations and 437 tests. The collaboration stage (requests, approvals,
 notifications) and the interface are still to come.
 A starter brand identity is in `brand/`.
 

@@ -7,7 +7,153 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-14 19:00 SAST — Axis E measured; the low findings fixed
+## START HERE — 2026-10-14 20:15 SAST — The axis E remedies built and measured
+
+Session: "Steward — Part 4: axis E volume, then the pharmacy fit-gap" (Claude Code, Code tab,
+"Steward" sidebar group, not pinned), continuing from its own 19:00 entry below after the
+author's four answers. Not a handoff: the running record. Read this entry, then
+`docs/superpowers/plans/2026-10-14-axis-e-remedies.md` (§7 holds the results), then the 19:00
+entry.
+
+### 1. Where things stand
+
+**Task 8 is complete, its axis E remedies included.** R1–R4 are built, each test-first in its own
+migration and commit, and the axis E harness, run again with the database to itself, shows every
+department list call down from 90–171 ms to 1.0–1.6 ms, the walks gone, and batch visibility down
+from 187 ms to about 3 ms. **One residual, for the author**: an organisation-wide viewer's batch
+reads still build an array of every batch (27 ms at 30,000 batches, growing with batches). The
+pharmacy fit-gap waits for the stock list.
+
+State, verified at the time of this entry:
+
+- Branch `master`. The seven commits through `8fc5e3b` were **pushed** on the author's "Push now"
+  (secrets scan over the range with a planted connection string caught as its control, `.env`
+  ignored, the repository 404 to an anonymous request against a public control's 200). Since then
+  `4f25feb`, `05587f3`, `f190a74`, `999543d` and the docs commit carrying this entry are **local**
+  (ask).
+- **Migrations: 78 live and 78 files**, the newest `20261014123000`. Database 24 MB.
+- **Full suite: 437/437 across 37 files** (1,802 s) over all four remedies. Structural: 24 gates in
+  `invariants.test.ts` (constant-argument helper calls, and list functions pinned to custom plans,
+  added).
+- `npm run probe`: exit 0 (37 client-callable definer functions, 11 internal, 101 slots, 15
+  client-readable tables, every planted leak caught), after the suite, not alongside.
+- Axis E harness after the remedies: every control passed; 23.7 MB before, 23.8 MB after.
+- Nothing is running.
+
+### 2. What this stretch did, in order
+
+1. The author's answers (§6), recorded in the remedies plan's status line and memory.
+2. **Pushed** the seven commits (§1).
+3. **R1** (`4f25feb`, `20261014120000`): `visible_location_ids()` reads the organisation and the
+   organisation-wide flag once and finds a scoped member's locations from their scopes through the
+   path index; every constant-argument helper call in `detail_org_wide()`, the batch and serial
+   helpers and twelve policies became a scalar subquery. Test-first: `visibility-cost.test.ts`
+   counts helper executions with `track_functions` (red: 63 of each for 63 locations), and a gate.
+4. **R2** (`05587f3`, `121000`): the ledger's two location indexes, newest first. A catalogue test;
+   D2's harness C1 control relaxed from exactly 11 indexes to a floor (it was stale since A3).
+5. **R3** (`f190a74`, `122000`): `force_custom_plan` on the six list functions; transfer indexes per
+   end and of open transfers only. A gate and a catalogue test.
+6. **R4** (`999543d`, `123000`): `steward_private.batch_locations` and `serial_locations`, kept by a
+   trigger after insert on the ledger, backfilled; the helpers read them. Test-first:
+   `has-been-at.test.ts` holds the kept sets to the ledger's derivation, a direct owner insert
+   included. The harness swaps the kept set too and gained `--no-probes`.
+7. Full suite, probe, the harness again; the results into the remedies plan §7, the measurement
+   plan §8.6, the review, README and this file.
+
+Things that went wrong, recorded so they are not repeated:
+
+- My first R1 runtime test (a catalogue read's helper count) **passed before the fix**: there the
+  planner made `org_id = current_org_id()` an index condition, evaluated once. A test passing both
+  before and after proves nothing, so it was replaced by the case the harness measured (batch
+  visibility, where the call ran per movement row), which was red.
+- Twice a results section was inserted before the one it should follow (§8 of the measurement
+  plan, §7 of the remedies plan); both were moved before committing.
+- Python patches passed through a Bash heredoc failed on quoting twice; patches are written to
+  files instead.
+
+### 3. Decisions, each with its reason
+
+- **R1–R4 as recommended** (the author): R4 as the maintained set.
+- **R1's gate narrowed to constant-argument calls** (mine, a deviation from the plan's wording,
+  recorded in the commit): "no policy calls a helper outside a scalar subquery" cannot hold for
+  `is_member_of(org_id)`, which takes the row's own value. The narrowed rule still reached eight
+  catalogue policies beyond the three the plan named, since they had the same per-row call.
+- **R4's set kept by a trigger, not inside `record_movement_impl`** (mine): the project's "prefer a
+  structural guard" rule; the set holds on every path that writes the ledger, the owner's
+  included, which the test proves with a direct insert.
+- **R4's tables in `steward_private`, primary key (organisation, location, batch or serial)**
+  (mine): internal, as `platform_owners` is; the key order serves "at these locations".
+- **Index presence tested from the catalogue, effect measured by the harness** (mine): a plan on
+  the near-empty shared table proves nothing about volume (Observation 128).
+- **Remedies committed after one full suite over all four** (the project's practice); the gates
+  file, touched by R1 and R3, staged per commit by rebuilding R1's version from HEAD.
+
+### 4. Options considered and rejected
+
+- Writing the kept set in `record_movement_impl` (above). A covering index for batch visibility (the
+  probe showed no gain). Rewriting `list_stock_movements` as two merged ordered scans (the indexes
+  alone took the quiet page to zero rows walked). Dropping `stock_movements_to_idx` (still used by
+  foreign-key checks). Dropping the duplicate `stock_movements_reverses_idx` in R2 (D2's follow-up,
+  not part of the approved remedies).
+
+### 5. Minor details
+
+- The re-run was scaled by the disk guard to 277,120 movements (960 bytes a row with fourteen
+  indexes), against 371,360 before; the comparison is per call and per row walked.
+- Organisation-wide list calls now cost 5–17 ms, mostly the 2,002-element visible array carried
+  into each list statement; the residual's short-circuit would remove that too.
+- `reconcile_holdings_full` read 3,899 ms in the re-run against 2,152 ms before, on fewer rows; one
+  wall-clock reading per run, untouched by R1–R4; recorded, not explained.
+- `record_has_been_at` is a definer trigger function with no arguments, so it is outside the scope
+  map; it carries its comment and no client may execute it.
+
+### 6. The author's words that matter
+
+"Build R1", "Build both" (R2 and R3), "Maintained set" (R4), "Push now".
+
+### 7. Open questions and decisions awaiting the author
+
+1. **Push** `4f25feb`..this entry's docs commit (secrets scan first, as before).
+2. **The residual**: let an organisation-wide viewer's batch and serial reads skip building the
+   array (a policy admitting every row of the organisation when `detail_org_wide()` is true), and
+   the same short-circuit in the list functions. Small; its own plan if wanted.
+3. The pharmacy stock list (fit-gap, list kept out of the repo, no patient data, structure first).
+4. Unchanged: the product name, duplicate Observation 82, dropping `stock_movements_reverses_idx`,
+   the project record §10 items, Observations 121 and 122 (lost).
+
+### 8. Next steps, in order
+
+1. The author's answers to §7.
+2. The pharmacy fit-gap when the list arrives.
+
+### 9. Do-not-touch list
+
+As in the entries below, plus:
+
+- Never write a parameterless or constant-argument helper call bare in a policy or a visibility
+  helper (the gate will fail it); wrap it as a scalar subquery.
+- Never add a list function without `plan_cache_mode = force_custom_plan` (the gate will fail it).
+- Never write to `steward_private.batch_locations` or `serial_locations` except through the
+  trigger; never drop the trigger. Never grant either table to a client role.
+
+### 10. Files created or edited since the 19:00 entry
+
+- Migrations `20261014120000_visibility_once_per_query.sql`, `121000_ledger_location_indexes.sql`,
+  `122000_list_plans_and_transfer_indexes.sql`, `123000_has_been_at_sets.sql`.
+- Tests: `visibility-cost.test.ts`, `read-path-indexes.test.ts`, `transfer-read-paths.test.ts`,
+  `has-been-at.test.ts` (new), `invariants.test.ts`.
+- `scripts/measure-scoped-reads.cjs` (the kept set swapped; `--no-probes`),
+  `scripts/measure-movement-index-selection.cjs` (C1's index count a floor).
+- `2026-10-14-axis-e-remedies.md` (status, §7), `2026-10-14-axis-e-volume.md` (§8.6, status), the
+  review, README, this file.
+
+### 11. Memory and docs updated
+
+Memory: `steward-project.md`. Observations: none new in this stretch; 131 and 132 stand.
+
+---
+
+## 2026-10-14 19:00 SAST — Axis E measured; the low findings fixed
 
 Session: "Steward — Part 4: axis E volume, then the pharmacy fit-gap" (Claude Code, Code tab,
 "Steward" sidebar group, not pinned), picking up from the 13:35 entry below on the author's "keep
@@ -1755,11 +1901,13 @@ finding with a fix fixed (fourteen, three of them security) and the author's des
 built, among them composite tenant keys, a per-organisation ledger lock and stock detail scoped
 to departments and permissions (see `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md`),
 then, the same day, the low findings fixed (C4, C5, B2, A6) and **axis E measured**
-(`docs/superpowers/plans/2026-10-14-axis-e-volume.md` §8). **Task 8 is complete.**
-**74 migrations**, **33 test files, 429 tests**, all passing 2026-10-14.
+(`docs/superpowers/plans/2026-10-14-axis-e-volume.md` §8), and its remedies R1–R4 built and
+measured (`2026-10-14-axis-e-remedies.md` §7). **Task 8 is complete.**
+**78 migrations**, **37 test files, 437 tests**, all passing 2026-10-14.
 
-Remaining in the core plan: nothing from Task 8 but the **axis E remedies, awaiting the author**
-(`docs/superpowers/plans/2026-10-14-axis-e-remedies.md`). **D3 closed, not built** (2026-10-01): measured at 1–5 statements
+Remaining in the core plan: nothing from Task 8 but one residual of axis E, **an
+organisation-wide viewer's batch reads**, which build an array of every batch (27 ms at 30,000
+batches; `docs/superpowers/plans/2026-10-14-axis-e-remedies.md` §7), for the author. **D3 closed, not built** (2026-10-01): measured at 1–5 statements
 saved per movement, not worth rewriting the helper signatures — see §8 of
 `docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`. **D6 done**
 (`docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`). **D8 gate and C4 done**
@@ -1771,7 +1919,7 @@ stays, the plan cache never goes generic, and location history and the tracking-
 walk the ledger. Four optional follow-ups are listed there. **Task 6 is done**
 (`docs/superpowers/plans/2026-10-13-task-6-transfers.md` §9). **Task 7 is done**
 (`docs/superpowers/plans/2026-10-13-task-7-structural-gates.md` §9). **Task 8 is done**
-(2026-10-14), its axis E remedies awaiting the author.
+(2026-10-14), its axis E remedies built.
 
 **→ For the next session, read the START HERE entry at the top of this file first.** Then
 [`docs/superpowers/SESSION-HANDOFF-2026-09-08.md`](docs/superpowers/SESSION-HANDOFF-2026-09-08.md)
@@ -1782,7 +1930,7 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-14 19:00 (dated entry: axis E measured; the low findings fixed). Header kept in
+**Handoff updated:** 2026-10-14 20:15 (dated entry: the axis E remedies built and measured). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -2003,8 +2151,9 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
 32. **Axis E volume plan** — `docs/superpowers/plans/2026-10-14-axis-e-volume.md`. The scoped read
     paths at 371,360 ledger rows; §8 holds the results and the harness's method change. Done
     2026-10-14; harness `scripts/measure-scoped-reads.cjs`.
-33. **Axis E remedies** — `docs/superpowers/plans/2026-10-14-axis-e-remedies.md`. R1–R4, awaiting
-    the author.
+33. **Axis E remedies** — `docs/superpowers/plans/2026-10-14-axis-e-remedies.md`. R1–R4, approved
+    and built 2026-10-14 (`4f25feb`, `05587f3`, `f190a74`, `999543d`); §7 holds the measured
+    before and after, and the one residual.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -2067,8 +2216,8 @@ future non-bypassing role.
 - **Foundation Tasks 0–7, inventory core Tasks 1–7, and two complete review-remediation
   rounds, then D2 pagination, D4, D6, the D8 gate, C4, the tracking-mode trigger fix, Task 6
   (transfers), Task 7 (structural gates) and Task 8 (every fix and decision, the low findings,
-  and the axis E measurement).** 74 migrations applied (live and folder agree, 2026-10-14),
-  429 tests across 33 files, passing 2026-10-14.
+  and the axis E measurement and remedies).** 78 migrations applied (live and folder agree,
+  2026-10-14), 437 tests across 37 files, passing 2026-10-14.
   The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
@@ -2098,8 +2247,8 @@ if it ever stops firing, `scripts/keepalive.log` stops growing — check that fi
   done; D3 was closed after measurement; D8's ceremony deletion is deferred to a verified
   migration squash after the Pro upgrade. The D2 index-selection measurement followed on
   2026-10-12 and changed nothing; its follow-ups are optional (see its plan, §8.7).
-- **Task 8's axis E remedies** (R1–R4, `docs/superpowers/plans/2026-10-14-axis-e-remedies.md`),
-  awaiting the author. (Tasks 6 and 7 done 2026-10-13, Task 8 2026-10-14.)
+- **The organisation-wide viewer's batch reads** (axis E residual, `docs/superpowers/plans/2026-10-14-axis-e-remedies.md`
+  §7), for the author. (Tasks 6 and 7 done 2026-10-13, Task 8 and its remedies 2026-10-14.)
 - Task checkboxes in the plan files are still unchecked. Reconcile or ignore — the tests
   passing is the real record.
 - `steward-prod` project (blocked on Pro upgrade).
@@ -2114,7 +2263,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **429 tests across 33 files, roughly 25 minutes**:
+**Test suite:** `npm test` → `vitest run`. **437 tests across 37 files, roughly 30 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -2145,8 +2294,8 @@ real code" bar would have been unreviewable.
 1. **Foundation** — done. Security config, organisations, permissions, locations, audit,
    owner tier.
 2. **Inventory core** ← current, Tasks 1–8 done (2026-10-14). Items, batches, serials, units of
-   measure, holdings, movement ledger, transfers, structural gates, the adversarial pass; its
-   axis E remedies await the author.
+   measure, holdings, movement ledger, transfers, structural gates, the adversarial pass and its
+   axis E remedies.
 3. **Collaboration.** Cross-department availability, requests and approvals, notifications.
 4. **Interface.** Task-shaped screens.
 
@@ -2392,16 +2541,16 @@ reasoning behind the remaining items.
 index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
 2026-10-14):
 
-1. **The axis E remedies** on the author's decision
-   (`docs/superpowers/plans/2026-10-14-axis-e-remedies.md`): R1, the per-row helper calls in
-   `visible_location_ids()` and the visibility policies, first. Then the pharmacy fit-gap when the
-   author's stock list arrives. A standing in-transit reconciliation function is still worth
+1. **The pharmacy fit-gap** when the author's stock list arrives. Then, if the author wants it,
+   the axis E residual (an organisation-wide viewer's batch reads,
+   `docs/superpowers/plans/2026-10-14-axis-e-remedies.md` §7). A standing in-transit reconciliation function is still worth
    considering: D1's reproductions showed transfer records can disagree with the ledger while
    `reconcile_holdings` stays clean.
 2. **Optional, each its own plan:** the remaining follow-ups in §8.7 of
    `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md`. Two of them, the
-   location-history indexes and pinning the list functions to custom plans, are now R2 and R3 of
-   the axis E remedies, with measurements behind them.
+   location-history indexes and pinning the list functions to custom plans, were built as R2 and
+   R3 of the axis E remedies (2026-10-14); dropping the duplicate `stock_movements_reverses_idx`
+   remains.
 3. **Reserved: D8's ceremony deletion**, only as part of a verified migration squash once the
    Pro upgrade allows a fresh replay.
 
@@ -2445,8 +2594,8 @@ sequencing corrected to match.
 
 **Building now:** the inventory core —
 `docs/superpowers/plans/2026-08-20-steward-inventory-core.md`. Tasks 1–8 are done and
-committed (Tasks 6 and 7 on 2026-10-13, Task 8 on 2026-10-14); the axis E remedies await the
-author. Module framework and cold chain follow once this ships, now with a real ledger to test
+committed (Tasks 6 and 7 on 2026-10-13, Task 8 and its axis E remedies on 2026-10-14). Module
+framework and cold chain follow once this ships, now with a real ledger to test
 the module boundary against.
 
 **What Tasks 1–5 shipped, and the decisions inside them that are not in the plan:**

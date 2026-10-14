@@ -3,7 +3,8 @@
 **Created by Dr Ziyaad Moolla.** Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
-**Status:** written 2026-10-14, awaiting the author's decisions in §6.
+**Status:** **approved 2026-10-14** (R1, R2 and R3 as written; R4 option (b), the maintained set) and
+**built and measured the same day**: results in §7.
 **Date:** 2026-10-14
 **Source:** the axis E measurement, `docs/superpowers/plans/2026-10-14-axis-e-volume.md` §8 (one
 run at 371,360 ledger rows, 278,520 in the measured organisation, 2,002 locations).
@@ -112,6 +113,46 @@ the database to itself, with §8's table as the comparison.
 - **Q2. R2**, the two ledger location indexes (recommended).
 - **Q3. R3**, custom plans and the transfer indexes (recommended).
 - **Q4. R4**: (b) the maintained set (recommended for the 10M target) or (a) R1 only for now.
+
+## 7. Results, 2026-10-14
+
+Built in the order planned, each test-first: R1 `20261014120000` (`4f25feb`), R2 `121000`
+(`05587f3`), R3 `122000` (`f190a74`), R4 `123000` (`999543d`). Full suite 437/437 across 37 files;
+the cross-tenant probe exit 0. Then the axis E harness again, the database to itself, without the
+remedy probes (`--no-probes`): every control passed, database 23.7 MB before and 23.8 MB after.
+
+**Volume differs from §8 of the measurement.** The two new ledger indexes raised the copy's size
+to 960 bytes a row, so the disk guard scaled the run to 277,120 movements (207,840 in the
+measured organisation) against 371,360 (278,520). The comparison below is per call; where rows
+walked matter, they are shown.
+
+| Call | Before (axis E §8) | After |
+|---|---|---|
+| `visible_location_ids()` | 83–102 ms; `detail_org_wide` and `current_org_id` 2,002 calls each | **1.3–1.7 ms**; 1 and 1–3 calls |
+| Any department list call (Lab, quiet) | 90–171 ms | **1.0–1.6 ms** |
+| Organisation-wide list calls | 87–133 ms | 5–17 ms |
+| Quiet department, movements (M1 / own location M3) | 46,400 walked / sequential scan, 185,530 walked | **0 walked**, a BitmapOr of the two new indexes |
+| Department transfers (quiet T1–T3) | 37,110 walked, generic plans | **30 walked**, custom, the transfer location indexes |
+| Lab overdue / dispatched (T3 / T2) | 37,096 walked | 146 / 233 walked through the open-transfers index |
+| Reconcile one location (R1) | 54–65 ms, about 183,000 walked | **1.5 ms** quiet, **9.2 ms** Lab (361 walked) |
+| Batch visibility V2 / client read V3, Lab | 187 / 181 ms, 6,544 helper calls | **2.9 / 2.5 ms**, 2–3 calls |
+| The same, quiet | 94 / 93 ms | **2.2 / 2.2 ms** |
+| Plan modes | `list_transfers` generic | every call custom |
+
+**What remains.**
+
+- **An organisation-wide viewer's batch reads** still build an array of every batch in the
+  organisation (`visible_batch_ids()` 17 ms, a client read of `batches` 27 ms at 30,000 batches),
+  unchanged by R1–R4 because the organisation-wide branch was never the walk. It grows with the
+  number of batches: at the 10M target, with hundreds of thousands of batches, roughly a few hundred
+  milliseconds per read (an extrapolation). The remedy would be a policy that admits every batch of
+  the organisation when `detail_org_wide()` is true, without materialising the list. Not built; for
+  the author.
+- **Organisation-wide list calls at 5–17 ms** carry a 2,002-element visible array into each list
+  statement. Small next to the 90 ms removed; the same short-circuit would remove it.
+- `reconcile_holdings_full` took 3,899 ms here against 2,152 ms in §8 on fewer rows. It is one
+  wall-clock reading per run, it was not a target of R1–R4, and nothing in them touches its query;
+  recorded, not explained.
 
 ---
 
