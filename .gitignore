@@ -18,3 +18,4 @@ supabase/.temp/
 .impeccable/*
 !.impeccable/surfaces/
 !.impeccable/design.json
+.claude/
