@@ -15,9 +15,10 @@ arguments (38 client-callable), 57 migrations at the start, 61 at the end.
 `steward-dev`, each in a transaction that always rolls back, each with a control; axis D alone
 committed, in a fixed harness organisation.
 
-**Five defects found and fixed, two of them security.** Every fix was test-first (the new test
+**Every finding with a fix has been fixed** (updated 2026-10-14), each test-first (the new test
 red for the stated reason, then green), generated from the live function definitions where it
-replaced a body, and shipped in its own migration and commit:
+replaced a body, and shipped in its own migration and commit. The design findings were decided by
+the author on 2026-10-14 and built the same day:
 
 | # | Severity | Defect | Migration |
 |---|---|---|---|
@@ -26,10 +27,15 @@ replaced a body, and shipped in its own migration and commit:
 | B1 | HIGH, security | a child of the in-transit location had no site, and the transfer rule read "no site" as "in transit": cross-site moves without `transfer_between_sites` | `20261013170000` |
 | C1 | HIGH, integrity | a quantity of `NaN` was accepted: one receipt made a holding inexhaustible and invisible to reconciliation | `20261013171000` |
 | D1 | HIGH, integrity | a transfer receipt, cancel or write-off retried with the same key while in flight was booked twice on the transfer | `20261013172000` |
+| C2 | MEDIUM | a reused key with a different movement silently returned the first | `20261013173000` |
+| D2 | MEDIUM | concurrent FEFO issues sharing a key with different arguments both committed | `20261013174000` |
+| C3 | MEDIUM | any reason code accepted on any movement type | `20261014090000` |
+| W1 | security | any member could write audit entries mimicking system events | `20261014091000` |
+| A3 | design | no foreign key between tenant tables carried `org_id` | `20261014092000` |
+| D3–D6 | MEDIUM/LOW | ledger writers in one organisation interleaved: a `seq` reader skipped rows, deadlocks, false "insufficient stock", 23505 instead of a replay | `20261014093000` |
+| A4, A5 | design | stock detail unscoped; `has_permission(key, NULL)` used as organisation-wide | `20261014100000`–`102000` |
 
-**Two medium findings fixed after those (C2, `20261013173000`; D2, `20261013174000`). Open: two
-medium findings, both needing a decision, seven low ones, and four design decisions** (Part 2). The largest design
-question is that detail access is not scoped as spec §7.3 requires.
+**Open: C4, C5 and B2 (low), A6 (a usability gap), and axis E (volume).**
 
 ---
 
@@ -122,14 +128,15 @@ the first", red before, green after, with a same-movement-retried-later positive
 `v_existing` variable is left declared and unused; removing it would mean replacing the function
 again for no change in behaviour.
 
-### MEDIUM — C3. Reason codes are not matched to the movement type
+### MEDIUM — C3. Reason codes were not matched to the movement type (fixed)
 
 An issue booked with a "received" code, a receipt with "issued for use", a disposal with
 "received", an issue with "reversed": all accepted. Spec §8.5 keeps reporting consistent through
 the system types, and a department may shadow a seeded code with another type (a Lab "used" of
-type discarded resolved as discarded at the Lab only). **Decision needed:** the mapping. Proposed:
-receipt → received; issue → issued_for_use; return → returned; disposal → discarded; adjustment →
-adjusted; reversal → reversed; transfer legs → transferred.
+type discarded resolved as discarded at the Lab only). **Fixed** in `20261014090000` with the
+author's strict mapping: receipt → received; issue → issued_for_use; return → returned; disposal
+→ discarded; adjustment → adjusted; reversal → reversed; transfer legs → transferred. Every
+existing caller already conformed.
 
 ### MEDIUM — D2. Concurrent FEFO issues sharing a key with different arguments both committed (fixed)
 
@@ -140,48 +147,57 @@ the network. Test "refuses a second FEFO issue racing the first with the same ke
 request" (its own fixed organisation, `…71fa`), red before (the second issue committed), green
 after. `issue_stock_fefo` gained its rationale comment and left the frozen uncommented list.
 
-### MEDIUM — D3. `list_stock_movements_by_seq` skips rows committed out of `seq` order
+### MEDIUM — D3. `list_stock_movements_by_seq` skipped rows committed out of `seq` order (fixed, with D4–D6)
 
-A movement that takes `seq` n but commits after n+1 is never returned to a reader paging by
+A movement that took `seq` n but committed after n+1 was never returned to a reader paging by
 "after seq" (2 of 2). `stock_ledger_snapshots.through_seq` makes the same assumption, though no
-refresh job exists yet. **Decision needed:** return only rows older than the reader's snapshot
-horizon, or assign `seq` under a lock held to commit.
+refresh job exists yet. A reader-side horizon does not work here (transaction ids are not in
+`seq` order either). **Fixed** in `20261014093000` with the author's option A
+(`docs/superpowers/plans/2026-10-14-d3-ledger-order.md`): every ledger-writing function takes a
+per-organisation advisory lock before any row lock, held to commit, so within an organisation
+movements commit in `seq` order. The same lock closes three relatives found by the concurrency
+review: **D4**, a dispatch out of a location deadlocking with a receipt into it (40P01, up to 18
+of 25 pairs); **D5**, a racing FEFO issue failing "insufficient stock" with stock left; and
+**D6**, a simultaneous same-key call failing 23505 instead of replaying. Tests in
+`ledger-order.test.ts` and a structural gate on the lock's position. Cost: ledger writes in one
+organisation are serialised, of the order of a hundred a second.
 
 ### LOW
 
 - **C4.** Idempotency keys are not one namespace: a key used by `record_movement` is accepted
   again by `issue_stock_fefo` and `dispatch_transfer`, and the reverse, though the transfer
-  functions refuse it.
-- **D4.** A dispatch out of a location deadlocks with a receipt or cancellation into it (40P01
-  after about 1.2 s; up to 18 of 25 pairs). Postgres resolves it correctly. Fix: lock both
-  holdings in a fixed order.
-- **D5.** Under contention a FEFO issue fails with "insufficient stock" while stock remains.
-- **D6.** The second of two simultaneous same-key calls gets 23505 or a state error instead of
-  the replay; exactly one effect in every case. FEFO now replays (D2's lock makes the second
-  call wait); `record_movement` and `dispatch_transfer` still answer 23505.
+  functions refuse it. Open.
 - **B2.** A deactivated location still takes receipts and issues, and the deactivation trigger
   checks only for active children, not holdings (spec §6.1). There is no client function that
   deactivates a location, so nothing reaches this yet.
 - **C5.** Input hygiene: a quantity with seven decimals is silently rounded to six; 100,000-
   character names and references are stored; a right-to-left override character is accepted in
   an item code; overflowing `numeric(20,6)` surfaces as a raw 22003.
-- **W1.** `write_audit` is client-callable: any member can write audit entries in their own name
-  with any action, table, before and after values and module ("record_movement", "cold_chain").
-  They are attributed to the writer and cannot be flagged as owner actions, but they can mimic
-  system events. Recommendation: revoke client execute; module functions call it as the owner.
+- **W1.** `write_audit` was client-callable: any member could write audit entries in their own
+  name with any action, table, before and after values and module ("record_movement",
+  "cold_chain"), mimicking system events. **Fixed** in `20261014091000` on the author's decision:
+  client execute revoked; every real caller is a definer function.
 
-### Design decisions for the author
+### Design decisions, decided by the author on 2026-10-14
 
-- **A3. No foreign key between tenant tables carries `org_id`** (all 33). Composite keys would
-  make A2's whole class impossible; cheap now, expensive after go-live.
-- **A4. Detail access is not scoped (spec §7.3).** A member with no permissions lists every
-  holding and movement and reads batch expiry; `view_stock_detail` is checked nowhere. Matters
-  for the pharmacy's controlled-drug stock.
-- **A5. `has_permission(key, NULL)` means "held at any scope"**, used by nine functions as an
-  organisation-level check (the audit log, whole-organisation reconciliation, serial
-  reactivation, backdating, root sites, the catalogue).
+- **A3. No foreign key between tenant tables carried `org_id`** (all 33). **Built** in
+  `20261014092000`: a `UNIQUE (org_id, id)` on each of the nine targets and every key rebuilt on
+  `(org_id, column)`, so A2's whole class is impossible on every path; a structural gate keeps
+  every future key to the rule.
+- **A4. Detail access was not scoped (spec §7.3).** A member with no permissions listed every
+  holding and movement and read batch expiry. **Built** in `20261014100000` and `101000` to the
+  author's rule (`docs/superpowers/plans/2026-10-14-a4-detail-scoping.md`): detail at a location
+  is visible with a stock-handling key or `view_stock_detail` covering it; holdings, movements,
+  transfers, discrepancies, FEFO selection and ledger snapshots are filtered to such locations;
+  batches and serials only once some movement has brought them to one (the author chose the
+  stricter option); a hidden location is refused exactly as an absent one.
+- **A5. `has_permission(key, NULL)` meant "held at any scope"** in nine organisation-level checks.
+  **Built** in `20261014102000`: the audit log, an unbounded reconciliation, new sites and the
+  seven catalogue functions need the key organisation-wide; serial reactivation is checked where
+  the serial was disposed of, backdating where the movement happens; batch and serial creation
+  keep "any scope" so a department can receive.
 - **A6. A site user admin cannot grant at the departments under the site** (`assign_role`'s
-  `manage_users` scope check is an exact match).
+  `manage_users` scope check is an exact match). Open: a usability gap, not a hole.
 
 ---
 

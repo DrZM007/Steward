@@ -7,7 +7,255 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-14 11:15 SAST — Task 7 done; Task 8 found and fixed seven defects
+## START HERE — 2026-10-14 13:35 SAST — Task 8's decisions built; handoff to Part 4
+
+Session: "Steward — Part 3: Task 7 W4, then Task 8" (Claude Code, Code tab, "Steward" sidebar
+group, not pinned). It continues from its own 11:15 entry below, after the author's "push and keep
+going, what do you need from me?", two rounds of decisions, and "keep going". It hands over to a
+new session, "Steward — Part 4: axis E volume, then the pharmacy fit-gap", on the author's "prep
+handoff first". Read this entry, then the 11:15 entry and the 13:05 entry of 2026-10-13 below,
+then `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md` (the review, current), then
+the three plans named in §10.
+
+### 1. Where things stand
+
+Tasks 7 and 8 of the inventory core are done, apart from Task 8's axis E (volume). Every Task 8
+finding with a fix is fixed, and every design decision the author made on 2026-10-14 is built and
+committed: strict reason types (C3), `write_audit` internal (W1), composite tenant keys (A3), a
+per-organisation ledger lock (D3–D6), and stock detail scoped to departments and permissions with
+organisation-wide checks for organisation-level actions (A4, A5). The review's summary table lists
+all fourteen fixes with their migrations. Still open: C4, C5, B2, A6 (all low), axis E, and the
+pharmacy fit-gap once the author's stock list arrives.
+
+State, verified at the time of this entry:
+
+- Branch `master`. HEAD is the docs commit carrying this entry (`git log -1` shows it; the finish
+  message records its hash), on top of `ad3af3b`. **Level with `origin/master`** (pushed with this
+  handoff; `git ls-remote` confirms). Working tree clean.
+- **Migrations: 70 live and 70 files**, the newest `20261014102000`.
+- **Full suite: 416/418 across 30 files in one run (1,479 s); the two failures were `transfers.test.ts` timeouts caused by the cross-tenant probe running alongside the suite (§4), and that file re-run alone passed 32/32 (214 s). Database 20 MB.** 
+- `npm run probe`: exit 0 (37 client-callable definer functions, 10 internal, 100 identifier
+  slots, 15 client-readable tables, every planted leak caught), run on the A4 tree.
+- Nothing is running.
+
+### 2. What this session did since the 11:15 entry, in order
+
+1. **Re-ran the full suite on the final committed tree** at the author's "re run" (it had already
+   passed 399/399 before a session restart; the "stopped" notice was the restart). 399/399 again,
+   then the probe, exit 0.
+2. **Pushed** `734888b` and `dc336a8` on "push and keep going": secrets scan over the pushed
+   diff with a positive control (a planted connection string caught), `.env` untracked, the repo
+   anonymous 404 against a public control's 200. Origin at `dc336a8`.
+3. **Asked the author for the open decisions** (two AskUserQuestion rounds) and recorded the
+   answers in memory and in the plans' status lines (§6).
+4. **C3, test-first** (`b35ef2b`, migration `20261014090000`): `record_movement_impl` refuses a
+   reason code whose system type does not fit the movement type. Test in `movements.test.ts`, red
+   at the first mismatch with every positive control (six movement types and a dispatch) green.
+5. **W1, test-first** (`380a022`, migration `20261014091000`, security): `write_audit` revoked
+   from client roles and given its comment. The audit and owner tests now write entries through
+   `asDefinerFor`; a new test asserts no client role can execute it (red: authenticated could).
+   The probe's `write_audit` template was removed (its internal check covers it).
+6. **A3, test-first** (`3bf5921`, migration `20261014092000`, plan
+   `2026-10-14-a3-tenant-keys.md`): a `UNIQUE (org_id, id)` on nine tables and all 33 tenant
+   foreign keys rebuilt on `(org_id, column)`, generated from `pg_constraint` with the counts
+   asserted; a structural gate, red for all 33 before.
+7. **Probe documented** (`0280c0e`): `npm run probe` and a README Checks table.
+8. **Plans written and approved** (`d5f2d3f`): `2026-10-14-a4-detail-scoping.md`,
+   `2026-10-14-d3-ledger-order.md`.
+9. **D3–D6, test-first** (`cc0da64`, migration `20261014093000`): the per-organisation ledger
+   lock in seven ledger writers. New `tests/inventory/ledger-order.test.ts` (D3, D5, D6 red for
+   their stated reasons before; D4's red run timed out instead, see §4) and a structural gate on
+   the lock's position (red for all seven). Full suite 407/407.
+10. **A4 and A5, test-first** (`ad3af3b`, migrations `20261014100000`, `101000`, `102000`): the
+    visible-set helpers; the five list functions, `select_batches_fefo` and
+    `reconcile_holdings` scoped; RLS on `batches`, `serials` and `stock_ledger_snapshots`; the
+    organisation-wide checks. New `tests/inventory/detail-scoping.test.ts`: 10 red before (the
+    eleventh, the organisation-wide viewer, is a positive control that was true before too), all
+    green after. Nine functions gained rationale comments and left the frozen list;
+    `has_permission_org_wide` joined the scope map and the internal-helpers test.
+11. **The review** brought current (every fix in its summary table).
+12. This entry, memory, the observation log, and the push.
+
+Things that went wrong, recorded so they are not repeated:
+
+- A structural gate was inserted with `String.replace(anchor, text)`; `$'` inside the inserted
+  text was read as "the text after the match" and mangled one line (an esbuild "unterminated
+  string" error). Restored from HEAD and reinserted with a replacer function; every earlier
+  insertion was checked and none carried a `$`. Use `replace(a, () => text)` for any inserted
+  text.
+- D4's first test awaited both racing calls before committing either. Once the lock serialised
+  them, the second waited for the first to commit and the TEST deadlocked (the trap the project
+  record already describes). Each side now commits as soon as its own call returns. Its red run
+  ended in a 30-second timeout rather than counted deadlocks, so its failure before the fix was
+  never shown cleanly; the structural gate on the lock is its deterministic guard.
+- A migration file was written into `supabase/migrations/` while a full suite ran (the authorship
+  test globs that folder). It was moved out before that test ran.
+- The A4 helper migration first failed on `x = any ((select f()))`, which Postgres parses as ANY
+  over a subquery (comparing `uuid` with `uuid[]`). The CLI rolled it back cleanly (no helper
+  existed afterwards). Fixed with a cast: `any ((select f())::uuid[])`.
+- **The probe was run at the same time as the full suite.** Two `transfers.test.ts` tests timed
+  out: the TRUNCATE test needs an exclusive lock on `transfer_discrepancies`, and the probe held
+  a five-minute transaction reading it; the next test queued behind the waiting TRUNCATE. Re-run alone afterwards: 32/32.
+  Never run the probe alongside the suite.
+- The C3 migration was committed after W1's although its timestamp is earlier; both applied in
+  timestamp order, so nothing depends on it.
+
+### 3. Decisions, each with its reason
+
+- **A4 rule: a stock-handling key or `view_stock_detail` covering the location** (the author).
+  Reason: "detail is scoped to users' departments and/or permissions"; staff see what they work
+  with, and a manager or auditor can be given sight without handling rights.
+- **Batches and serials restricted to those that have touched a visible location** (the author,
+  choosing the stricter option over the recommended "keep organisation-wide"). Rules out a member
+  reading lot numbers, expiries and serial states of departments they cannot see.
+- **The catalogue needs `manage_item_catalogue` organisation-wide** (the author). Reason: it is
+  shared by every department.
+- **The rest of the A5 table** (the author approved as proposed): the audit log, an unbounded
+  reconciliation and new sites need the key organisation-wide; serial reactivation is checked
+  where the serial was disposed of; backdating at the movement's location (the endpoint not in
+  transit, as for reason codes); `create_batch` and `create_serial` keep "any scope" because a
+  department receiving stock must create its batch.
+- **D3 option A, the per-organisation ledger lock** (the author). It closes D3–D6 together; the
+  cost, ledger writes serialised per organisation at the order of a hundred a second, is far
+  above a clinical site. Option C (a reader-side snapshot horizon) was shown not to work, because
+  transaction ids are not in `seq` order either.
+- **The lock is taken first in each public ledger writer and again in `record_movement_impl`**
+  (mine). One lock order everywhere (ledger lock, transfer row, holdings) removes D4's cycle; the
+  re-entrant second take covers any future caller.
+- **A4's helpers take no parameters** (mine): `visible_location_ids`, `visible_batch_ids`,
+  `visible_serial_ids`, `detail_org_wide`. They answer only about the caller, so they add no
+  identifier for the probe and no scope-map entries, and the RLS policies read each once per
+  query as an InitPlan.
+- **"Has been at a visible location" = some movement brought it there** (mine). Every location's
+  stock arrives by a movement into it; `stock_movements_to_idx (to_location_id, item_id)` serves
+  the lookup. Its cost at volume belongs to axis E.
+- **`has_permission_org_wide` is internal; `has_permission(key, NULL)` keeps its meaning**
+  ("anywhere"), still right for batch and serial creation (mine).
+- **A hidden location is refused exactly as an absent one** (mine, the project's oracle rule):
+  the visible set is drawn from the caller's own organisation, so foreign and hidden answer alike.
+- **C3 strict mapping** and **W1 revoke** (the author).
+- **A3 built in one generated migration with a structural gate** (the author's "plan and build
+  now"; the generation and gate mine, from the project's "prefer a structural guard" rule).
+- **The probe is a documented pre-push check, kept out of the suite** (the author): five minutes
+  and one long transaction, which, as this session showed, must not overlap the suite.
+- **Fixes committed one per defect even when one suite run verified several** (mine): each commit
+  carries only its own migration and tests; files shared between fixes were staged by building
+  the partial file (HEAD plus that fix's hunk) and `git update-index --cacheinfo`.
+
+### 4. Options considered and rejected
+
+- Keeping batches and serials organisation-wide (rejected by the author).
+- D3 options B (a commit-order side table) and C (a reader-side horizon, which does not work) and
+  D (defer).
+- A `can_see_batch(uuid)` style RLS helper taking an identifier: it would have been
+  client-callable, an identifier surface needing probe templates and scope-map entries; the
+  no-argument set helpers avoid all of it.
+- Revoking direct SELECT on batches and serials in favour of list functions: workable, but RLS
+  keeps the client contract unchanged.
+- Changing `has_permission(key, NULL)` to mean organisation-wide everywhere: it would break batch
+  and serial creation for department receivers.
+- Relaunching the fresh-eyes subagents for axes A–C after the spend limit (the author chose this
+  session to do B and C instead, in the 11:15 entry's time).
+
+### 5. Minor details
+
+- Fixed harness organisations, all committed, never deleted: concurrency review `…08a0`
+  (eight transfers from D1's reproductions disagree with their ledger legs), transfer replay race
+  `…71f8`, FEFO replay race `…71fa`, ledger order `…71fc` with user `…71fd` (each run adds fresh
+  items and locations). The ledger is append-only; a future transfer reconciliation should expect
+  `…08a0` and `…71f8`.
+- `visible_*` functions are executable by `authenticated` (RLS needs them) and return `uuid[]`.
+  Policies: `batches_select`, `serials_select`, `stock_ledger_snapshots_select`, each
+  `org_id = current_org_id() and <col> = any ((select steward_private.visible_X())::uuid[])`.
+- `detail-scoping.test.ts`'s world: one site with a Lab (and a fridge under it) and a Pharmacy,
+  stock in both, a fridge-to-Pharmacy transfer, snapshot rows for both; members: no keys, a Lab
+  technician (`issue_stock` at the Lab), a Pharmacy viewer (`view_stock_detail` at the
+  Pharmacy), an organisation-wide viewer.
+- `ledger-order.test.ts` takes about 80 s; the full suite is now about 22 minutes and 29 files.
+- The structural gates now number 21 in `invariants.test.ts` (tenant keys, ledger lock and NaN
+  added since Task 7).
+- The probe now reports 37 client-callable definer functions and 10 internal ones.
+- `pg_stat_activity` showed nothing left open after the D4 timeout; the advisory-lock count was 0.
+- The machine lost DNS once on the evening of 2026-10-13 (266 `getaddrinfo ENOTFOUND` failures);
+  not a code failure.
+
+### 6. The author's words that matter
+
+"push and keep going, what do you need from me?"; the first round: detail "is scoped to users
+departments and/or permissions", tenant keys "Plan and build now", reason types "Strict mapping",
+quick calls "all"; the second round: "Handling keys OR view_stock_detail", batch records "Restrict
+them", "Approve; catalogue org-wide only", "Per-organisation ledger lock"; "keep going"; "wait",
+"prep handoff first".
+
+### 7. Open questions and decisions awaiting the author
+
+1. **Push** is done with this handoff; nothing else awaits on that front.
+2. C4 (idempotency keys not one namespace), C5 (input hygiene: seven-decimal rounding, very long
+   strings, right-to-left override characters, raw 22003), B2 (deactivated locations), A6 (a
+   site user admin cannot grant at the site's departments): each low, each its own small plan if
+   wanted.
+3. The pharmacy stock list: when the author supplies it, a fit-gap document (configuration
+   against gaps), the list kept out of the repo, no patient data, its structure read first.
+4. Unchanged: the product name, duplicate Observation 82, the optional D2 follow-ups, the project
+   record §10 items.
+
+### 8. Next steps, in order
+
+1. **Axis E (volume)**, the last of Task 8: plans for `list_stock_holdings`, `list_transfers`,
+   `reconcile_holdings` and the new visible-set helpers (`visible_batch_ids` walks movements into
+   visible locations) at volume, with the residue-free copy-and-swap harness
+   (`scripts/measure-movement-index-selection.cjs`). It needs `steward-dev` to itself: no suite,
+   no probe. Write its plan first and ask.
+2. The pharmacy fit-gap when the list arrives.
+3. C4, C5, B2, A6 if the author wants them.
+
+### 9. Do-not-touch list
+
+As in the entries below, plus:
+
+- Never run `npm run probe` and the full suite at the same time.
+- Never insert text with `String.replace(anchor, string)`; use a replacer function.
+- Never re-grant `write_audit` or `has_permission_org_wide` to a client role.
+- Never add a ledger-writing function without the ledger lock first (the gate will fail it).
+- Never add a foreign key between tenant tables without `org_id` (the gate will fail it).
+- Never add a numeric column without a `<> 'NaN'` check (the gate will fail it).
+- The visible-set helpers must stay parameterless and `authenticated`-executable (RLS calls
+  them).
+- Do not delete rows in the harness organisations.
+
+### 10. Files created or edited since the 11:15 entry
+
+- Migrations `20261014090000_reason_type_fits_movement.sql`, `091000_write_audit_internal.sql`,
+  `092000_tenant_keys_carry_org.sql`, `093000_ledger_lock_per_organisation.sql`,
+  `100000_detail_scope_helpers.sql`, `101000_detail_scoped_reads.sql`,
+  `102000_org_wide_checks.sql`.
+- Tests: `tests/inventory/ledger-order.test.ts` (new), `tests/inventory/detail-scoping.test.ts`
+  (new), `movements.test.ts`, `audit.test.ts`, `owner.test.ts`, `ledger-integrity.test.ts`,
+  `invariants.test.ts`.
+- `scripts/probe-cross-tenant.cjs` (the `write_audit` template removed).
+- `package.json` (`probe` script), `README.md` (Checks table).
+- Plans: `docs/superpowers/plans/2026-10-14-a3-tenant-keys.md`,
+  `2026-10-14-a4-detail-scoping.md`, `2026-10-14-d3-ledger-order.md` (all approved).
+- `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md` (current).
+- This file.
+
+### 11. Memory and docs updated
+
+Memory: `steward-project.md` (the author's decisions and state), `steward-security-lessons.md`
+(NaN passes "> 0"; check a replay after taking the lock it depends on).
+
+**The skill observation log was rolled back by another session today.** A laptop carry-over
+merge (step 6c, recorded by that session as Observation 120) replaced the log with a copy from
+2026-10-12 16:15, losing every entry appended after it: Observations 121 and 122 (written by the
+Part 2 session on 2026-10-13 and cited by number in the entries below) and this session's 123–128.
+This session restored 123–128 verbatim, each marked **Restored**, and added 129 (inserted text
+must go through a replacer function) and 130 (the probe and the suite must not overlap). **121
+and 122 are still missing**: their full text exists only in the Part 2 session's transcript. A
+backup of the log before the restoration is `skill-observations/log.md.bak-20261014-restore`.
+
+---
+
+## 2026-10-14 11:15 SAST — Task 7 done; Task 8 found and fixed seven defects
 
 Session: "Steward — Part 3: Task 7 W4, then Task 8" (Claude Code, Code tab, "Steward" sidebar
 group, not pinned), picking up from the 13:05 entry below on the author's "apply w4 and keep
@@ -1324,12 +1572,13 @@ measurement with no schema change, and its tracking-mode trigger follow-up (2026
 **Task 6, transfers** (2026-10-13), whose research found and whose Phase 0 fixed a live
 privilege escalation through caller-made in-transit locations. Then **Task 7** (2026-10-13),
 whose waiver audit found and fixed a second live cross-tenant read (three client-callable
-movement helpers; `e7fe719`). Then **Task 8** (2026-10-13/14), the adversarial pass: seven
-defects fixed, two of them security (see `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md`).
-**63 migrations**, **28 test files, 399 tests**, all passing 2026-10-14.
+movement helpers; `e7fe719`). Then **Task 8** (2026-10-13/14), the adversarial pass: every
+finding with a fix fixed (fourteen, three of them security) and the author's design decisions
+built, among them composite tenant keys, a per-organisation ledger lock and stock detail scoped
+to departments and permissions (see `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md`).
+**70 migrations**, **30 test files, 418 tests**, all passing 2026-10-14.
 
-Remaining in the core plan: Task 8's axis E (volume) and the author's decisions on its open
-findings. **D3 closed, not built** (2026-10-01): measured at 1–5 statements
+Remaining in the core plan: Task 8's axis E (volume), and the low findings C4, C5, B2, A6. **D3 closed, not built** (2026-10-01): measured at 1–5 statements
 saved per movement, not worth rewriting the helper signatures — see §8 of
 `docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`. **D6 done**
 (`docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`). **D8 gate and C4 done**
@@ -1352,8 +1601,8 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-14 11:15 (dated entry: Task 7 done; Task 8 found and fixed seven
-defects). Header kept in
+**Handoff updated:** 2026-10-14 13:35 (dated entry: Task 8's decisions built; handoff to Part
+4). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -1557,9 +1806,17 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     `docs/superpowers/plans/2026-10-13-task-8-adversarial-pass.md`. Six attack axes, fresh-eyes
     subagents for four of them. Approved; done 2026-10-14 apart from axis E (volume).
 27. **Task 8 adversarial review** —
-    `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md`. Seven defects fixed (two
-    security), the open findings by severity, four design decisions, the contradictions, and
-    what held. `scripts/probe-cross-tenant.cjs` is its re-runnable cross-tenant probe.
+    `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md`. Every fix with its
+    migration, the open low findings, the design decisions as built, the contradictions, and
+    what held. `scripts/probe-cross-tenant.cjs` (`npm run probe`) is its re-runnable
+    cross-tenant probe, a pre-push check.
+28. **A3 tenant keys plan** — `docs/superpowers/plans/2026-10-14-a3-tenant-keys.md`. Composite
+    `(org_id, x)` foreign keys. Done 2026-10-14 (`3bf5921`).
+29. **D3 ledger order plan** — `docs/superpowers/plans/2026-10-14-d3-ledger-order.md`. The
+    per-organisation ledger lock, closing D3–D6. Done 2026-10-14 (`cc0da64`).
+30. **A4 detail scoping plan** — `docs/superpowers/plans/2026-10-14-a4-detail-scoping.md`. Stock
+    detail scoped to departments and permissions; organisation-wide checks. Done 2026-10-14
+    (`ad3af3b`).
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -1621,8 +1878,9 @@ future non-bypassing role.
 - `.env` working, verified by live connection.
 - **Foundation Tasks 0–7, inventory core Tasks 1–7, and two complete review-remediation
   rounds, then D2 pagination, D4, D6, the D8 gate, C4, the tracking-mode trigger fix, Task 6
-  (transfers), Task 7 (structural gates) and Task 8's fixes.** 63 migrations applied (live and
-  folder agree, 2026-10-14), 399 tests across 28 files, passing 2026-10-14. The migration
+  (transfers), Task 7 (structural gates) and Task 8's fixes and decisions.** 70 migrations
+  applied (live and folder agree, 2026-10-14), 418 tests across 30 files, passing 2026-10-14.
+  The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
   2026-10-01 before D6, which applied two more.
@@ -1667,7 +1925,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **399 tests across 28 files, roughly 20 minutes**:
+**Test suite:** `npm test` → `vitest run`. **418 tests across 30 files, roughly 25 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -1944,13 +2202,12 @@ reasoning behind the remaining items.
 2026-09-15, D6 done 2026-10-01, D3 closed 2026-10-01, D8 gate and C4 done 2026-10-06, the D2
 index-selection measurement done 2026-10-12, Task 6 done 2026-10-13):
 
-1. **The author's decisions on Task 8's open findings**, listed in the START HERE entry §5 and
-   in `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md` Part 2 (detail access
-   scoping, composite foreign keys, `has_permission(key, NULL)`, reason types, the `seq` cursor,
-   `write_audit`, the probe as a pre-push check), then axis E (volume). Tasks 7 and 8's fixes are
-   done. A standing in-transit reconciliation function is still worth considering: D1's
-   reproductions showed transfer records can disagree with the ledger while
-   `reconcile_holdings` stays clean.
+1. **Axis E (volume)**, the last of Task 8, plan first and with `steward-dev` to itself: the
+   scoped list functions, `reconcile_holdings` and the visible-set helpers at volume. Then the
+   pharmacy fit-gap when the author's stock list arrives, and the low findings C4, C5, B2, A6 if
+   wanted. Every Task 8 fix and decision is built. A standing in-transit reconciliation function
+   is still worth considering: D1's reproductions showed transfer records can disagree with the
+   ledger while `reconcile_holdings` stays clean.
 2. **Optional, each its own plan:** the remaining follow-ups in §8.7 of
    `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md` (the tracking-mode
    trigger fix was done 2026-10-13). Location-history indexing should be decided before the
