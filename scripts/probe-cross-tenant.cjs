@@ -123,7 +123,6 @@ const TEMPLATES = {
   'steward_private.site_of': [[E('dept')]],
   'steward_private.site_timezone': [[E('dept')]],
   'public.update_item': [[E('itemQty'), 'Renamed', null, null, 'quantity', null, E('category')]],
-  'steward_private.write_audit': [['probe_action', 'items', E('itemQty')]],
   'public.write_off_transfer': [[E('transfer'), E('rcDiscarded'), E('cgid')]],
   // The positive controls, created inside the transaction (CONTROLS below).
   'public.t8_probe_leaky_read': [[E('itemQty')]],

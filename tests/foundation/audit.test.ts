@@ -9,7 +9,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { pool, withRollback, asUser, asAnon, asOwner, expectRejection } from '../helpers/db';
+import { pool, withRollback, asUser, asAnon, asOwner, asDefinerFor, expectRejection } from '../helpers/db';
 
 afterAll(async () => {
   await pool.end();
@@ -48,7 +48,7 @@ describe('audit log — recording', () => {
     await withRollback(async (client) => {
       const { orgId, userId } = await seedMember(client);
       const entityId = randomUUID();
-      await asUser(client, userId, async () => {
+      await asDefinerFor(client, userId, async () => {
         await client.query(
           `select steward_private.write_audit('create','locations',$1,null,'{"n":1}'::jsonb)`,
           [entityId],
@@ -72,7 +72,7 @@ describe('audit log — recording', () => {
   it('accepts a module name so module events share the central log', async () => {
     await withRollback(async (client) => {
       const { orgId, userId } = await seedMember(client);
-      await asUser(client, userId, async () => {
+      await asDefinerFor(client, userId, async () => {
         await client.query(
           `select steward_private.write_audit(
              'excursion_recorded','cold_chain_readings',$1,null,null,'cold_chain')`,
@@ -93,7 +93,7 @@ describe('audit log — recording', () => {
   it('stamps occurred_at server-side rather than trusting the caller', async () => {
     await withRollback(async (client) => {
       const { orgId, userId } = await seedMember(client);
-      await asUser(client, userId, async () => {
+      await asDefinerFor(client, userId, async () => {
         await client.query(
           `select steward_private.write_audit('create','locations',$1)`,
           [randomUUID()],
@@ -111,7 +111,7 @@ describe('audit log — recording', () => {
 
   it('refuses to record an action outside any organisation', async () => {
     await withRollback(async (client) => {
-      await asUser(client, randomUUID(), async () => {
+      await asDefinerFor(client, randomUUID(), async () => {
         const error = await expectRejection(
           client,
           `select steward_private.write_audit('create','locations',$1)`,
@@ -127,7 +127,7 @@ describe('audit log — tamper resistance', () => {
   it('rejects an update even as the table owner', async () => {
     await withRollback(async (client) => {
       const { orgId, userId } = await seedMember(client);
-      await asUser(client, userId, async () => {
+      await asDefinerFor(client, userId, async () => {
         await client.query(`select steward_private.write_audit('create','locations',$1)`, [
           randomUUID(),
         ]);
@@ -146,7 +146,7 @@ describe('audit log — tamper resistance', () => {
   it('rejects a delete even as the table owner', async () => {
     await withRollback(async (client) => {
       const { orgId, userId } = await seedMember(client);
-      await asUser(client, userId, async () => {
+      await asDefinerFor(client, userId, async () => {
         await client.query(`select steward_private.write_audit('create','locations',$1)`, [
           randomUUID(),
         ]);
@@ -217,6 +217,39 @@ describe('audit log — tamper resistance', () => {
       });
     });
   });
+
+  it('keeps write_audit away from every client role', async () => {
+    // Task 8 (W1, 2026-10-14). write_audit was client-callable, so any member
+    // could write audit entries in their own name with any action, table,
+    // before and after values and module, mimicking system events. Every
+    // legitimate caller is a security definer function running as the owner,
+    // modules included, so no client role needs it.
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select has_function_privilege('authenticated', p.oid, 'execute') as authed,
+               has_function_privilege('anon', p.oid, 'execute') as anon
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'steward_private' and p.proname = 'write_audit'`);
+      expect(rows).toEqual([{ authed: false, anon: false }]);
+      const { orgId, userId } = await seedMember(client);
+      await asUser(client, userId, async () => {
+        const error = await expectRejection(
+          client,
+          `select steward_private.write_audit('record_movement','stock_movements',$1,
+             null,'{"quantity":999}'::jsonb,'cold_chain')`,
+          [randomUUID()],
+        );
+        expect((error as Error & { code?: string }).code).toBe('42501');
+      });
+      // Positive control: its real callers still write, attributed to the member.
+      await asDefinerFor(client, userId, () =>
+        client.query(`select steward_private.write_audit('create','locations',$1)`, [randomUUID()]),
+      );
+      const written = await client.query(
+        `select actor_user_id from public.audit_log where org_id = $1`, [orgId]);
+      expect(written.rows).toEqual([{ actor_user_id: userId }]);
+    });
+  });
 });
 
 describe('audit log — visibility', () => {
@@ -224,7 +257,7 @@ describe('audit log — visibility', () => {
     await withRollback(async (client) => {
       const a = await seedMember(client, ['export_audit_log']);
       const b = await seedMember(client, ['export_audit_log']);
-      await asUser(client, b.userId, async () => {
+      await asDefinerFor(client, b.userId, async () => {
         await client.query(`select steward_private.write_audit('create','locations',$1)`, [
           randomUUID(),
         ]);
@@ -253,9 +286,9 @@ describe('audit log — visibility', () => {
     await withRollback(async (client) => {
       const { userId } = await seedMember(client, ['receive_stock']);
       await asUser(client, userId, async () => {
-        await client.query(`select steward_private.write_audit('create','locations',$1)`, [
+        await asDefinerFor(client, userId, () => client.query(`select steward_private.write_audit('create','locations',$1)`, [
           randomUUID(),
-        ]);
+        ]));
         // The member generated the entry but may not read the log. The
         // refusal now comes from list_audit_log's own export_audit_log check:
         // its RLS policy cannot fire on a security definer path, because
@@ -273,9 +306,9 @@ describe('audit log — visibility', () => {
     await withRollback(async (client) => {
       const { userId } = await seedMember(client, ['export_audit_log']);
       await asUser(client, userId, async () => {
-        await client.query(`select steward_private.write_audit('create','locations',$1)`, [
+        await asDefinerFor(client, userId, () => client.query(`select steward_private.write_audit('create','locations',$1)`, [
           randomUUID(),
-        ]);
+        ]));
         const { rows } = await client.query(
           `select id from public.list_audit_log(p_limit => 200)`,
         );

@@ -611,7 +611,6 @@ describe('structural invariants', () => {
       'steward_private.reparent_descendants',
       'steward_private.seed_reason_codes',
       'steward_private.validate_item_attributes',
-      'steward_private.write_audit',
     ];
     const DEFINER_COMMENTS = `
       select n.nspname || '.' || p.proname as fn,
@@ -1030,16 +1029,10 @@ describe('structural invariants', () => {
         // guard that only ever blocks is an outage.
         validate_page_limit: [{ notClientCallable: OTHER_INTERNAL, file: F.li }],
         validate_serial_placement: [{ notClientCallable: MOVEMENT_HELPERS, file: F.li }],
-        write_audit: [
-          {
-            argued:
-              'Derives the organisation and the actor itself, so an entry can only land in the '
-              + "caller's own organisation, attributed to the caller. Whether clients should write "
-              + 'audit entries at all is for the Task 8 pass.',
-            test: 'cannot be forged: actor_user_id is derived, never supplied',
-            file: F.audit,
-          },
-        ],
+        // Argued until Task 8 (it derives the organisation and the actor
+        // itself); internal since 20261014091000, the author's decision, so a
+        // member can no longer write entries mimicking system events.
+        write_audit: [{ notClientCallable: 'keeps write_audit away from every client role', file: F.audit }],
         write_off_transfer: [{ test: EVERY_TRANSFER_FN, file: F.tr }],
       };
 

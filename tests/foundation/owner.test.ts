@@ -9,7 +9,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { pool, withRollback, asUser, expectRejection } from '../helpers/db';
+import { pool, withRollback, asUser, asDefinerFor, expectRejection } from '../helpers/db';
 
 afterAll(async () => {
   await pool.end();
@@ -313,7 +313,7 @@ describe('owner tier — tamper resistance', () => {
         `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)`,
         [orgId, ownerId],
       );
-      await asUser(client, ownerId, async () => {
+      await asDefinerFor(client, ownerId, async () => {
         // is_owner_action was a stub returning false until this task. An
         // owner's ordinary writes must now be flagged, not just elevations.
         await client.query(`select steward_private.write_audit('create','locations',$1)`, [
@@ -332,7 +332,7 @@ describe('owner tier — tamper resistance', () => {
   it('does not flag an ordinary member action as an owner action', async () => {
     await withRollback(async (client) => {
       const { orgId, userId } = await seedOrg(client);
-      await asUser(client, userId, async () => {
+      await asDefinerFor(client, userId, async () => {
         await client.query(`select steward_private.write_audit('create','locations',$1)`, [
           randomUUID(),
         ]);
