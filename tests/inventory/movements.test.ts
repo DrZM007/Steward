@@ -939,3 +939,52 @@ describe('a replay is the same movement', () => {
     });
   });
 });
+
+describe('reason codes fit the movement', () => {
+  it('refuses a reason code whose system type does not fit the movement type, and accepts one that does', async () => {
+    // Task 8 (2026-10-14), the author's strict mapping. Any active code was
+    // accepted on any movement, so an issue could be booked as a purchase and
+    // a receipt as issued for use, and reporting by system type, which spec
+    // 8.5 relies on for consistency across departments, was fooled.
+    await withRollback(async (client) => {
+      const { userId } = await seedWith(client, ALL);
+      await asUser(client, userId, async () => {
+        const { itemId, siteId } = await seedStockContext(client, 'RT-1');
+        const lab = (await client.query(
+          `select public.create_location($1,'department','Lab RT') as id`, [siteId])).rows[0].id;
+        const mv = (from: string | null, to: string | null, type: string, reason: string) =>
+          `select public.record_movement('${itemId}',${from ? `'${from}'` : 'null'},${to ? `'${to}'` : 'null'},1,'${type}','${reason}',null,null,gen_random_uuid()) as id`;
+        // Positive controls: every movement type with a code of its own type.
+        await client.query(`select public.record_movement($1,null,$2,20,'receipt','purchase',null,null,$3)`,
+          [itemId, siteId, randomUUID()]);
+        const issued = await client.query(mv(siteId, null, 'issue', 'used'));
+        await client.query(mv(null, siteId, 'return', 'returned'));
+        await client.query(mv(siteId, null, 'disposal', 'discarded'));
+        await client.query(mv(siteId, null, 'adjustment', 'adjustment'));
+        await client.query(`select public.reverse_movement($1)`, [issued.rows[0].id]);
+        await client.query(`select public.dispatch_transfer($1,$2,$3,1,'transfer',null,null,$4)`,
+          [itemId, siteId, lab, randomUUID()]);
+        const before = await countMovements(client, itemId);
+        for (const sql of [
+          mv(null, siteId, 'receipt', 'used'),
+          mv(siteId, null, 'issue', 'purchase'),
+          mv(siteId, null, 'issue', 'transfer'),
+          mv(siteId, null, 'issue', 'correction'),
+          mv(null, siteId, 'return', 'used'),
+          mv(siteId, null, 'disposal', 'purchase'),
+          mv(siteId, null, 'adjustment', 'used'),
+          `select public.dispatch_transfer('${itemId}','${siteId}','${lab}',1,'used',null,null,gen_random_uuid())`,
+        ]) {
+          const error = await expectRejection(client, sql);
+          expect(`${(error as Error & { code?: string }).code} ${error.message}`)
+            .toMatch(/^22023 reason code \S+ is a \w+ code; an? \w+ movement needs an? \w+ code$/);
+        }
+        const issueToReverse = await client.query(mv(siteId, null, 'issue', 'used'));
+        const wrongReversal = await expectRejection(
+          client, `select public.reverse_movement($1,'used')`, [issueToReverse.rows[0].id]);
+        expect((wrongReversal as Error & { code?: string }).code).toBe('22023');
+        expect(await countMovements(client, itemId)).toBe(before + 1);
+      });
+    });
+  });
+});
