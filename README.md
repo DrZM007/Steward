@@ -75,6 +75,13 @@ Repository documentation:
 | `docs/superpowers/specs/` | Design specifications and review records |
 | `docs/superpowers/plans/` | Implementation plans |
 
+### Checks
+
+| Command | What it checks | When |
+|---|---|---|
+| `npm test` | The full suite against `steward-dev` (about 20 minutes; every test rolls back) | Before every commit that changes SQL or tests |
+| `npm run probe` | Cross-tenant isolation: every client-callable definer function called with another organisation's identifiers, every client-readable table read across the boundary, with planted leaks that must be caught (about 5 minutes; one transaction, rolled back). Exit 0 clean, 1 findings, 2 the probe could not prove itself | Before every push |
+
 ---
 
 ## Regulatory position

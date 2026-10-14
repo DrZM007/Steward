@@ -9,6 +9,7 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "probe": "node scripts/probe-cross-tenant.cjs",
     "db:link": "supabase link",
     "db:diff": "supabase db diff",
     "db:push": "supabase db push",
