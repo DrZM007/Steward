@@ -349,6 +349,90 @@ describe('scope and tenancy isolation', () => {
     });
   });
 
+  it('lets a site user admin grant at the departments under the site, and nowhere outside it', async () => {
+    // Task 8 A6 (2026-10-14). The scope half of assign_role required a
+    // manage_users assignment at EXACTLY the target location, so a site's user
+    // admin could not grant at a department under the site, though every other
+    // check treats a site scope as covering its subtree.
+    await withRollback(async (client) => {
+      const orgId = randomUUID();
+      const siteAdmin = randomUUID();
+      const deptAdmin = randomUUID();
+      await client.query(`insert into public.organisations (id,name) values ($1,'Org')`, [orgId]);
+      const siteA = await createSite(client, orgId);
+      const siteB = await createSite(client, orgId);
+      const department = async (parent: string, name: string) => {
+        const id = randomUUID();
+        await client.query(
+          `insert into public.locations (id, org_id, parent_id, kind, name, path)
+           values ($1, $2, $3, 'department', $4,
+                   ((select path::text from public.locations where id = $3) || '.'
+                     || steward_private.uuid_to_label($1))::ltree)`,
+          [id, orgId, parent, name],
+        );
+        return id;
+      };
+      const deptA = await department(siteA, 'Lab A');
+      const deptB = await department(siteB, 'Lab B');
+      await client.query(
+        `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true),($1,$3,true)`,
+        [orgId, siteAdmin, deptAdmin],
+      );
+      const target = await addMember(client, orgId);
+      const adminRole = await createRole(client, orgId, ['manage_users', 'receive_stock']);
+      const receiver = await createRole(client, orgId, ['receive_stock']);
+      const issuer = await createRole(client, orgId, ['issue_stock']);
+      const assign = (user: string, role: string, scope: string) =>
+        client.query(
+          `insert into public.role_assignments (org_id,user_id,role_id,scope_location_id)
+           values ($1,$2,$3,$4)`,
+          [orgId, user, role, scope],
+        );
+      await assign(siteAdmin, adminRole, siteA);
+      await assign(deptAdmin, adminRole, deptA);
+
+      await asUser(client, siteAdmin, async () => {
+        // The fix: site A's user admin grants at a department under site A.
+        const granted = await client.query(`select public.assign_role($1,$2,$3) as id`, [
+          target,
+          receiver,
+          deptA,
+        ]);
+        expect(granted.rows[0].id).toBeTruthy();
+        // Controls, refused before and after: the sibling site, a department
+        // under it, organisation-wide, and a key not held at the department.
+        for (const scope of [siteB, deptB]) {
+          const error = await expectRejection(client, `select public.assign_role($1,$2,$3)`, [
+            target,
+            receiver,
+            scope,
+          ]);
+          expect(error.message).toMatch(/cannot grant a scope you do not hold/i);
+        }
+        const orgWide = await expectRejection(client, `select public.assign_role($1,$2,null)`, [
+          target,
+          receiver,
+        ]);
+        expect(orgWide.message).toMatch(/cannot grant a scope you do not hold: organisation-wide/i);
+        const notHeld = await expectRejection(client, `select public.assign_role($1,$2,$3)`, [
+          target,
+          issuer,
+          deptA,
+        ]);
+        expect(notHeld.message).toMatch(/cannot grant a permission you do not hold/i);
+      });
+      await asUser(client, deptAdmin, async () => {
+        // A department's user admin cannot grant at the site above them.
+        const error = await expectRejection(client, `select public.assign_role($1,$2,$3)`, [
+          target,
+          receiver,
+          siteA,
+        ]);
+        expect(error.message).toMatch(/cannot grant a scope you do not hold/i);
+      });
+    });
+  });
+
   it('refuses to grant a permission at a scope where the assigner does not hold it, even to themselves', async () => {
     // Task 8 (2026-10-13). The escalation check compared the role's keys with
     // every key the assigner held ANYWHERE. A user admin for one location who
