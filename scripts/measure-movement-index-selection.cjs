@@ -308,8 +308,11 @@ function shape(plan, names) {
       const match = orig.filter((o) => o.key === c.key);
       if (match.length === 1) names[c.name] = match[0].name;
     }
+    // 11 indexes when D2 ran (2026-10-12); 12 after A3's (org_id, id) key and 14
+    // after axis E remedy R2's location indexes. The floor guards against a
+    // query that found nothing; the one-to-one mapping is the real check.
     results.controls.C1 = control(
-      orig.length === 11 && copy.length === orig.length && Object.keys(names).length === orig.length
+      orig.length >= 11 && copy.length === orig.length && Object.keys(names).length === orig.length
         && new Set(Object.values(names)).size === orig.length,
       'C1 index set', `${copy.length} copy indexes map one-to-one onto ${orig.length} originals`);
     const copyItemTime = Object.keys(names).find((k) => names[k] === 'stock_movements_item_time_idx');
