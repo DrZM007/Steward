@@ -5,7 +5,9 @@ Proprietary — see LICENSE.
 
 **Date:** 2026-10-13
 **Status:** axes A (cross-tenant), B (permissions), C (ledger), D (concurrency) and F
-(contradictions) done; **axis E (volume) not run.** Fresh eyes came from one subagent (D); the
+(contradictions) done; **axis E (volume) measured 2026-10-14**
+(`docs/superpowers/plans/2026-10-14-axis-e-volume.md` §8, remedies awaiting the author in
+`2026-10-14-axis-e-remedies.md`). Fresh eyes came from one subagent (D); the
 subagents for A, B and C stopped on the account's API spend limit before producing anything, and
 the author chose to have B and C done in this session. So B and C are **not** fresh eyes: they
 were run by the author of the plan, with that limitation stated.
@@ -34,8 +36,13 @@ the author on 2026-10-14 and built the same day:
 | A3 | design | no foreign key between tenant tables carried `org_id` | `20261014092000` |
 | D3–D6 | MEDIUM/LOW | ledger writers in one organisation interleaved: a `seq` reader skipped rows, deadlocks, false "insufficient stock", 23505 instead of a replay | `20261014093000` |
 | A4, A5 | design | stock detail unscoped; `has_permission(key, NULL)` used as organisation-wide | `20261014100000`–`102000` |
+| A6 | usability | a site user admin could not grant at the departments under the site | `20261014110000` |
+| B2 | LOW | a deactivated location still took stock, and deactivation ignored holdings and open transfers | `20261014111000` |
+| C5 | LOW | seventh decimal silently rounded, raw 22003 at 10¹⁴, unbounded text, invisible and direction-changing characters | `20261014112000` |
+| C4 | LOW | idempotency keys not one namespace; and, the class of C2, dispatch, receive and write-off replays ignored the request | `20261014113000` |
 
-**Open: C4, C5 and B2 (low), A6 (a usability gap), and axis E (volume).**
+**Open: nothing from axes A–D and F** (C4, C5, B2 and A6 fixed 2026-10-14, plan
+`docs/superpowers/plans/2026-10-14-low-findings.md`). **Axis E's remedies await the author.**
 
 ---
 
@@ -166,13 +173,22 @@ organisation are serialised, of the order of a hundred a second.
 
 - **C4.** Idempotency keys are not one namespace: a key used by `record_movement` is accepted
   again by `issue_stock_fefo` and `dispatch_transfer`, and the reverse, though the transfer
-  functions refuse it. Open.
+  functions refuse it. **Fixed** in `20261014113000`: one internal helper, called by all six
+  key-taking functions under the ledger lock, refuses a key another kind of operation holds. The
+  same plan found and fixed three replays of C2's class: `dispatch_transfer` and
+  `receive_transfer` answered a reused key with the first result whatever the request, and
+  `write_off_transfer` ignored a changed reason code.
 - **B2.** A deactivated location still takes receipts and issues, and the deactivation trigger
   checks only for active children, not holdings (spec §6.1). There is no client function that
-  deactivates a location, so nothing reaches this yet.
+  deactivates a location, so nothing reaches this yet. **Fixed** in `20261014111000`: the trigger
+  also refuses while the location holds stock or ends an open transfer, and the ledger write and
+  dispatch refuse a deactivated location (55000).
 - **C5.** Input hygiene: a quantity with seven decimals is silently rounded to six; 100,000-
   character names and references are stored; a right-to-left override character is accepted in
-  an item code; overflowing `numeric(20,6)` surfaces as a raw 22003.
+  an item code; overflowing `numeric(20,6)` surfaces as a raw 22003. **Fixed** in
+  `20261014112000`: quantities and factors must be exact to six decimals and below 10¹⁴ (22023);
+  every text column carries a length bound (code 64, name 200, note 2,000) and a character rule,
+  with a structural gate.
 - **W1.** `write_audit` was client-callable: any member could write audit entries in their own
   name with any action, table, before and after values and module ("record_movement",
   "cold_chain"), mimicking system events. **Fixed** in `20261014091000` on the author's decision:
@@ -197,7 +213,9 @@ organisation are serialised, of the order of a hundred a second.
   the serial was disposed of, backdating where the movement happens; batch and serial creation
   keep "any scope" so a department can receive.
 - **A6. A site user admin cannot grant at the departments under the site** (`assign_role`'s
-  `manage_users` scope check is an exact match). Open: a usability gap, not a hole.
+  `manage_users` scope check is an exact match). A usability gap, not a hole. **Fixed** in
+  `20261014110000`: the scope half is `has_permission('manage_users', scope)`, which covers the
+  subtree; the permission half (A1) is unchanged.
 
 ---
 
@@ -254,8 +272,13 @@ effect, clean invariants, and stable replays.
 
 ## Part 5 — Not done, and residue
 
-- **Axis E (volume)**: plans for `list_stock_holdings`, `list_transfers` and
-  `reconcile_holdings` at scale. Needs the database to itself.
+- **Axis E (volume)**: measured 2026-10-14 at 371,360 ledger rows
+  (`docs/superpowers/plans/2026-10-14-axis-e-volume.md` §8). The largest cost found is not a
+  walk: `visible_location_ids()` runs two helper functions once per location, 83–102 ms on every
+  list call for every reader at 2,002 locations. Also confirmed: department movement and transfer
+  lists walk the organisation's history, a location's reconciliation reads the whole ledger,
+  batch visibility grows with a department's history, and `list_transfers` switches to generic
+  plans. Remedies in `2026-10-14-axis-e-remedies.md`, awaiting the author.
 - **The plan-shape test for the tracking-mode trigger** (`movements.test.ts`) failed after axis D
   committed 241 movements into one organisation: it had been reading the shared ledger's
   statistics, and a new organisation then tied between two indexes. It now plans against its own
@@ -275,8 +298,10 @@ escalation rule half-implemented for the third time, a fallback that trusted a c
 could manufacture (Task 6's lesson, through a door its fix did not cover), a numeric value that
 satisfies "> 0" without being a number, and an idempotency check made before the lock it depends
 on. None was visible to reading the code alone with the tests passing, and two of the four were
-invisible to reconciliation. Open before go-live: A4 (detail visibility), C2 and C3 (ledger
-truthfulness), and the decision on A3.
+invisible to reconciliation. Every finding named here as open before go-live (A4, C2, C3, A3) was
+fixed or built on 2026-10-14, and so were the low ones. Open before go-live now: the axis E
+remedies, above all R1, since every list call currently spends most of its time recomputing the
+caller's visible locations.
 
 ---
 

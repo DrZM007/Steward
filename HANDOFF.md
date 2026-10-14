@@ -7,7 +7,185 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-14 13:35 SAST — Task 8's decisions built; handoff to Part 4
+## START HERE — 2026-10-14 19:00 SAST — Axis E measured; the low findings fixed
+
+Session: "Steward — Part 4: axis E volume, then the pharmacy fit-gap" (Claude Code, Code tab,
+"Steward" sidebar group, not pinned), picking up from the 13:35 entry below on the author's "keep
+going / do all the low finding fixes too". Not a handoff: the running record, kept in step with
+the commits. Read this entry, then `docs/superpowers/plans/2026-10-14-axis-e-volume.md` §8 and
+`docs/superpowers/plans/2026-10-14-axis-e-remedies.md` (awaiting the author), then the 13:35 entry.
+
+### 1. Where things stand
+
+**Task 8 is complete.** Axis E (volume) has been measured, and every low finding is fixed: C4 (one key
+namespace), C5 (input hygiene), B2 (deactivated locations), A6 (a site's user admin grants in
+the subtree), plus three replays of C2's class found while planning C4. **What is open is the axis E
+remedies**, written up for the author's decision (§7). The largest cost is not a walk:
+`visible_location_ids()` runs two helper functions once per location, about 85 ms on every list
+call for every reader at 2,002 locations.
+
+State, verified at the time of this entry:
+
+- Branch `master`, HEAD is the docs commit carrying this entry, on top of `f12e9fd`. **Not pushed**: origin is at `cb2c12f`, seven commits behind (ask). Working tree clean.
+- **Migrations: 74 live and 74 files**, the newest `20261014113000`.
+- **Full suite: 428/429 across 33 files in one run (1,700 s), after all four migrations; the one failure, `reason-codes.test.ts`'s rounding test, relied on the silent seventh-decimal rounding C5 removed (it set a factor of 0.3333333333 and converted 1, which tested the storage, not `convert_quantity`). Rewritten in C5's commit (factor 0.333333, quantity 0.5, so the product has seven decimals and the explicit rounding is what is tested); that file re-run alone: 14/14. **429 tests**.** Structural: 22 gates in `invariants.test.ts` (text columns and
+  the key namespace added).
+- `npm run probe`: exit 0, run after the suite and not alongside (37 client-callable definer functions, 11 internal with `refuse_foreign_key_use`, 101 identifier slots, 15 client-readable tables, every planted leak caught).
+- Database 23 MB. Nothing is running.
+
+### 2. What this session did, in order
+
+1. **Readiness check** (read-only): everything matched the 13:35 entry (HEAD `cb2c12f` level with
+   origin, 70 migrations, 20 MB, structural 59/59). Found stale status lines in the project record
+   (Task 8 "next", "not done", roadmap "Tasks 1–6 of 8") and in the review's closing assessment;
+   corrected in this entry's docs commit. Observation 123 reinforced with the second sighting.
+2. **Plans, approved through one AskUserQuestion round**: `2026-10-14-axis-e-volume.md` and
+   `2026-10-14-low-findings.md` (§6 below).
+3. **Axis E harness** `scripts/measure-scoped-reads.cjs`, generalising D2's copy-and-swap to the
+   ledger, holdings, transfers and batches. Five pilots (the plan's §8.1), then the full run
+   at 371,360 ledger rows (the disk guard scaled 400,000 down), every control passing, database
+   back to 22.6 MB.
+4. **Results and remedies**: the plan's §8; `2026-10-14-axis-e-remedies.md` (R1–R4).
+5. **The low fixes, test-first, in the order A6, B2, C5, C4**: 14 tests red first, each for its
+   stated reason; each migration generated from the live definitions (so C5 and C4 carry B2's
+   edits to `record_movement_impl` and `dispatch_transfer`), applied, its tests green, the
+   structural suite green; then one full suite and the probe.
+6. Commits one per fix (§10), the review current, this entry, memory.
+
+Things that went wrong, recorded so they are not repeated:
+
+- **The first axis E pilots measured their own logging.** auto_explain at a 0 ms threshold with
+  nested statements sent a plan notice for every execution of `current_org_id()` and
+  `detail_org_wide()`, which the batches policy and `visible_location_ids()` call once per row: a
+  10,000-row pilot spent 40 minutes in its measuring phase, until the machine lost DNS (as on the
+  evening of 2026-10-13) and the pooler dropped the connection. The server was checked by hand
+  afterwards: no orphan, no locks, every table restored. The method now times with `EXPLAIN
+  (ANALYZE, TIMING OFF)`, counts helper calls with `track_functions`, and captures plans at 0.5 ms
+  (Observation 132).
+- **A view does not follow a rename.** `steward_private.movement_effects` (what reconciliation
+  reads) is bound to the ledger by OID; the swap replaces it inside the transaction, and the
+  batches policy, RLS flags and grant are recreated on the copy (Observation 131). Found by
+  reading the catalogue before the first run, not by a wrong number.
+- Pilot bugs, each caught by a control or an SQL error before any number was read: a parameter
+  used as both `uuid` and `text`; synthetic tenants sharing location ids; a Lab-share tolerance too
+  tight for a pilot; a probe that re-enabled 0 ms logging; a remedy EXPLAIN run as a client role,
+  which may not read the ledger.
+- A Bash heredoc carrying a Python patch failed on quoting; patches were written to files instead.
+
+### 3. Decisions, each with its reason
+
+- **Axis E as a measurement only, remedies a separate plan** (the approved plan; D2's precedent):
+  the author decides what to change with the numbers in hand.
+- **C4 by a helper under the ledger lock, not a key table** (the author, recommended): the lock
+  already serialises every key-taking function per organisation, so a check cannot race, with no
+  new table and no backfill; a structural gate keeps future key-taking functions to it.
+- **The three C2-class replays fixed with C4** (the author). dispatch compares item, endpoints,
+  quantity, reason, batch and serial; receive the quantity; write-off the reason code; the external
+  reference is not compared, as in C2.
+- **C5 bounds 64 / 200 / 2,000** (the author). Classes: code, name, note, system. Names keep the
+  zero-width joiners and direction marks real scripts need; codes refuse them. Mine: constraints
+  generated by class from the catalogue (the A3 approach), with descriptive names so a 23514 names
+  the field; the generator asserted the 29 columns against the classification.
+- **C5 leaves the holding-sum overflow as 22003** (mine, in the approved plan): a hundred trillion
+  units at one placement, and trapping it would add a subtransaction to every receipt.
+- **B2 extends the existing trigger** rather than adding a second one (mine): one place that says
+  when a location may be deactivated. The function gained its comment and left the frozen list.
+- **B2 answers 55000 "location is deactivated"**, a distinct message, not "not found" (mine): the
+  location is the caller's own, so there is no oracle to protect.
+- **A6 by `has_permission('manage_users', scope)`** (as written): the subtree rule written once.
+- **`record_movement` becomes plpgsql** (mine): it must take the ledger lock before the namespace
+  check; it leaves the ledger-lock gate's wrapper exemption and is held to the rule.
+- **Fix migrations generated in sequence from the live database** (mine): B2, C5 and C4 all edit
+  `record_movement_impl` or `dispatch_transfer`; generating each after the previous one was
+  applied is what keeps every edit.
+
+### 4. Options considered and rejected
+
+- A side table of idempotency keys with `UNIQUE (org_id, key)` (C4 option b).
+- Recording the C2-class replays as new findings instead of fixing them.
+- Domains instead of per-column constraints for C5 (equivalent, but a new object kind for every
+  gate to learn).
+- A second deactivation trigger (above).
+- Re-running axis E with the remedies probed in full now: the remedies plan verifies each by
+  re-running the harness after it is built.
+
+### 5. Minor details
+
+- The axis E harness takes about 15 minutes at full volume and needs the database to itself; each
+  run leaves about 0.1 MB of fixture residue (vacuumed). Peak 387 MB during the largest probe.
+- `list_transfers` was seen running generic plans; `list_stock_movements` and
+  `list_stock_holdings` stayed custom (D2 found the same for movements).
+- `reconcile_holdings_full` took 2,152 ms for 278,520 movements.
+- The key-namespace helper treats `record_movement` and the transfer legs as sharing
+  `client_generated_id`; telling those apart stays with their own replay checks.
+- `cancel_transfer`'s reason is stored only in the audit entry's JSON; C5 does not bound it (no
+  column). Noted, not changed.
+- The C5 character rules were checked in Postgres before becoming constraints (16 strings, each
+  refused or accepted as intended, including the literal form).
+- Committed in sequence with `git update-index --cacheinfo` for `invariants.test.ts`, which B2,
+  C5 and C4 all touch; the intermediate versions were rebuilt from HEAD and checked to differ only
+  by each fix's hunk.
+
+### 6. The author's words that matter
+
+"keep going / do all the low finding fixes too"; the four answers: "Approve all", "Helper under
+ledger lock", "Fix with C4", "64 / 200 / 2,000".
+
+### 7. Open questions and decisions awaiting the author
+
+1. **The axis E remedies** (`2026-10-14-axis-e-remedies.md` §6): R1 the per-row helper calls
+   (recommended, the largest gain, no schema change); R2 two ledger location indexes; R3 custom
+   plans for the list functions and three transfer indexes; R4 batch and serial visibility from a
+   maintained "has been at" set (recommended) or R1 only.
+2. **Push**: the seven commits from `e348390` to this entry's docs commit are local; origin is at `cb2c12f`. Ask before pushing (secrets scan with a positive control first, as before).
+3. The pharmacy stock list: when it arrives, the fit-gap document (configuration against gaps),
+   the list kept out of the repo, no patient data, its structure read first.
+4. Unchanged: the product name, duplicate Observation 82, the optional D2 follow-ups (two of
+   which R2 and R3 now carry), the project record §10 items, Observations 121 and 122 (lost; only
+   the Part 2 transcript has them).
+
+### 8. Next steps, in order
+
+1. The author's decisions on R1–R4; then build them test-first, re-run the axis E harness with the
+   database to itself, and compare with §8.
+2. The pharmacy fit-gap when the list arrives.
+
+### 9. Do-not-touch list
+
+As in the entries below, plus:
+
+- Never run the axis E harness alongside the suite or the probe; never with auto_explain at 0 ms
+  over nested statements.
+- Never add a client function taking `p_client_generated_id` without
+  `refuse_foreign_key_use` after the ledger lock (the gate will fail it).
+- Never add a text column without a length bound and a character rule (the gate will fail it).
+- Never re-grant `refuse_foreign_key_use` to a client role.
+- Generate a migration that replaces a function from the LIVE definition, after every earlier
+  migration touching that function is applied.
+
+### 10. Files created or edited
+
+- Migrations `20261014110000_site_admin_grants_in_subtree.sql`,
+  `111000_deactivated_locations.sql`, `112000_input_hygiene.sql`, `113000_one_key_namespace.sql`.
+- Tests: `tests/inventory/deactivated-locations.test.ts`, `input-hygiene.test.ts`,
+  `key-namespace.test.ts` (new); `permissions.test.ts`, `ledger-integrity.test.ts`,
+  `invariants.test.ts`.
+- `scripts/measure-scoped-reads.cjs` (new).
+- Plans: `2026-10-14-low-findings.md`, `2026-10-14-axis-e-volume.md` (with results),
+  `2026-10-14-axis-e-remedies.md` (awaiting the author).
+- The review, current; `README.md` (status, which still said 63 migrations and 399 tests, and the
+  harness in the Checks table); this file (and its stale project-record lines).
+- Commits: `e348390` (the low-findings plan), `ada462d` (A6), `55f56ee` (B2), `db158d4` (C5), `0095f37` (C4), `f12e9fd` (axis E harness, results and remedies), and the docs commit carrying this entry.
+
+### 11. Memory and docs updated
+
+Memory: `steward-project.md` (this stretch), `steward-infrastructure.md` (the multi-table swap
+and the logging trap). Skill observations 131 and 132 (a measurement-harness skill candidate);
+Observation 123 reinforced.
+
+---
+
+## 2026-10-14 13:35 SAST — Task 8's decisions built; handoff to Part 4
 
 Session: "Steward — Part 3: Task 7 W4, then Task 8" (Claude Code, Code tab, "Steward" sidebar
 group, not pinned). It continues from its own 11:15 entry below, after the author's "push and keep
@@ -1575,10 +1753,13 @@ whose waiver audit found and fixed a second live cross-tenant read (three client
 movement helpers; `e7fe719`). Then **Task 8** (2026-10-13/14), the adversarial pass: every
 finding with a fix fixed (fourteen, three of them security) and the author's design decisions
 built, among them composite tenant keys, a per-organisation ledger lock and stock detail scoped
-to departments and permissions (see `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md`).
-**70 migrations**, **30 test files, 418 tests**, all passing 2026-10-14.
+to departments and permissions (see `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md`),
+then, the same day, the low findings fixed (C4, C5, B2, A6) and **axis E measured**
+(`docs/superpowers/plans/2026-10-14-axis-e-volume.md` §8). **Task 8 is complete.**
+**74 migrations**, **33 test files, 429 tests**, all passing 2026-10-14.
 
-Remaining in the core plan: Task 8's axis E (volume), and the low findings C4, C5, B2, A6. **D3 closed, not built** (2026-10-01): measured at 1–5 statements
+Remaining in the core plan: nothing from Task 8 but the **axis E remedies, awaiting the author**
+(`docs/superpowers/plans/2026-10-14-axis-e-remedies.md`). **D3 closed, not built** (2026-10-01): measured at 1–5 statements
 saved per movement, not worth rewriting the helper signatures — see §8 of
 `docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`. **D6 done**
 (`docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`). **D8 gate and C4 done**
@@ -1589,8 +1770,8 @@ D2 index-selection measurement is done** (2026-10-12,
 stays, the plan cache never goes generic, and location history and the tracking-mode trigger
 walk the ledger. Four optional follow-ups are listed there. **Task 6 is done**
 (`docs/superpowers/plans/2026-10-13-task-6-transfers.md` §9). **Task 7 is done**
-(`docs/superpowers/plans/2026-10-13-task-7-structural-gates.md` §9). **The Task 8 adversarial
-pass is next.**
+(`docs/superpowers/plans/2026-10-13-task-7-structural-gates.md` §9). **Task 8 is done**
+(2026-10-14), its axis E remedies awaiting the author.
 
 **→ For the next session, read the START HERE entry at the top of this file first.** Then
 [`docs/superpowers/SESSION-HANDOFF-2026-09-08.md`](docs/superpowers/SESSION-HANDOFF-2026-09-08.md)
@@ -1601,8 +1782,7 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-14 13:35 (dated entry: Task 8's decisions built; handoff to Part
-4). Header kept in
+**Handoff updated:** 2026-10-14 19:00 (dated entry: axis E measured; the low findings fixed). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -1817,6 +1997,14 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
 30. **A4 detail scoping plan** — `docs/superpowers/plans/2026-10-14-a4-detail-scoping.md`. Stock
     detail scoped to departments and permissions; organisation-wide checks. Done 2026-10-14
     (`ad3af3b`).
+31. **Low findings plan** — `docs/superpowers/plans/2026-10-14-low-findings.md`. C4 (one key
+    namespace, and three C2-class replays found while planning it), C5 (input hygiene), B2
+    (deactivated locations), A6 (a site's user admin grants in the subtree). Done 2026-10-14.
+32. **Axis E volume plan** — `docs/superpowers/plans/2026-10-14-axis-e-volume.md`. The scoped read
+    paths at 371,360 ledger rows; §8 holds the results and the harness's method change. Done
+    2026-10-14; harness `scripts/measure-scoped-reads.cjs`.
+33. **Axis E remedies** — `docs/superpowers/plans/2026-10-14-axis-e-remedies.md`. R1–R4, awaiting
+    the author.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -1878,8 +2066,9 @@ future non-bypassing role.
 - `.env` working, verified by live connection.
 - **Foundation Tasks 0–7, inventory core Tasks 1–7, and two complete review-remediation
   rounds, then D2 pagination, D4, D6, the D8 gate, C4, the tracking-mode trigger fix, Task 6
-  (transfers), Task 7 (structural gates) and Task 8's fixes and decisions.** 70 migrations
-  applied (live and folder agree, 2026-10-14), 418 tests across 30 files, passing 2026-10-14.
+  (transfers), Task 7 (structural gates) and Task 8 (every fix and decision, the low findings,
+  and the axis E measurement).** 74 migrations applied (live and folder agree, 2026-10-14),
+  429 tests across 33 files, passing 2026-10-14.
   The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
@@ -1909,8 +2098,8 @@ if it ever stops firing, `scripts/keepalive.log` stops growing — check that fi
   done; D3 was closed after measurement; D8's ceremony deletion is deferred to a verified
   migration squash after the Pro upgrade. The D2 index-selection measurement followed on
   2026-10-12 and changed nothing; its follow-ups are optional (see its plan, §8.7).
-- **Inventory core Task 8: the adversarial pass.** (Task 6, transfers, and Task 7, structural
-  gates, done 2026-10-13.)
+- **Task 8's axis E remedies** (R1–R4, `docs/superpowers/plans/2026-10-14-axis-e-remedies.md`),
+  awaiting the author. (Tasks 6 and 7 done 2026-10-13, Task 8 2026-10-14.)
 - Task checkboxes in the plan files are still unchecked. Reconcile or ignore — the tests
   passing is the real record.
 - `steward-prod` project (blocked on Pro upgrade).
@@ -1925,7 +2114,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **418 tests across 30 files, roughly 25 minutes**:
+**Test suite:** `npm test` → `vitest run`. **429 tests across 33 files, roughly 25 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -1955,9 +2144,9 @@ real code" bar would have been unreviewable.
 
 1. **Foundation** — done. Security config, organisations, permissions, locations, audit,
    owner tier.
-2. **Inventory core** ← current, Tasks 1–6 of 8 done. Items, batches, serials, units of
-   measure, holdings, movement ledger, transfers; extended gates and the adversarial pass
-   remain.
+2. **Inventory core** ← current, Tasks 1–8 done (2026-10-14). Items, batches, serials, units of
+   measure, holdings, movement ledger, transfers, structural gates, the adversarial pass; its
+   axis E remedies await the author.
 3. **Collaboration.** Cross-department availability, requests and approvals, notifications.
 4. **Interface.** Task-shaped screens.
 
@@ -2198,27 +2387,30 @@ and backdating, and erasing a trail by deleting its organisation.
 steps in order. `docs/superpowers/SESSION-HANDOFF-2026-08-20.md` §6 holds the original
 reasoning behind the remaining items.
 
-**Recommended next, in this order** (revised 2026-10-13; D2 done 2026-09-07, D4 done
+**Recommended next, in this order** (revised 2026-10-14; D2 done 2026-09-07, D4 done
 2026-09-15, D6 done 2026-10-01, D3 closed 2026-10-01, D8 gate and C4 done 2026-10-06, the D2
-index-selection measurement done 2026-10-12, Task 6 done 2026-10-13):
+index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
+2026-10-14):
 
-1. **Axis E (volume)**, the last of Task 8, plan first and with `steward-dev` to itself: the
-   scoped list functions, `reconcile_holdings` and the visible-set helpers at volume. Then the
-   pharmacy fit-gap when the author's stock list arrives, and the low findings C4, C5, B2, A6 if
-   wanted. Every Task 8 fix and decision is built. A standing in-transit reconciliation function
-   is still worth considering: D1's reproductions showed transfer records can disagree with the
-   ledger while `reconcile_holdings` stays clean.
+1. **The axis E remedies** on the author's decision
+   (`docs/superpowers/plans/2026-10-14-axis-e-remedies.md`): R1, the per-row helper calls in
+   `visible_location_ids()` and the visibility policies, first. Then the pharmacy fit-gap when the
+   author's stock list arrives. A standing in-transit reconciliation function is still worth
+   considering: D1's reproductions showed transfer records can disagree with the ledger while
+   `reconcile_holdings` stays clean.
 2. **Optional, each its own plan:** the remaining follow-ups in §8.7 of
-   `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md` (the tracking-mode
-   trigger fix was done 2026-10-13). Location-history indexing should be decided before the
-   interface stage.
+   `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md`. Two of them, the
+   location-history indexes and pinning the list functions to custom plans, are now R2 and R3 of
+   the axis E remedies, with measurements behind them.
 3. **Reserved: D8's ceremony deletion**, only as part of a verified migration squash once the
    Pro upgrade allows a fresh replay.
 
-**For any future volume measurement**, use `scripts/measure-movement-index-selection.cjs`'s
-method rather than `measure-fefo.cjs`'s: seed a `LIKE ... INCLUDING ALL` copy and swap it in
-inside the rolled-back transaction. It leaves nothing behind, where seeding the real table
-leaves index bloat that only `VACUUM FULL` or `REINDEX` returns.
+**For any future volume measurement**, use `scripts/measure-scoped-reads.cjs` (four tables) or
+`scripts/measure-movement-index-selection.cjs` (the ledger) rather than `measure-fefo.cjs`: seed
+a `LIKE ... INCLUDING ALL` copy and swap it in inside the rolled-back transaction. It leaves
+nothing behind, where seeding the real table leaves index bloat that only `VACUUM FULL` or
+`REINDEX` returns. A view over a swapped table must be replaced inside the transaction (views bind
+by OID), and nested plans must not be logged at a 0 ms threshold (the axis E plan, §8.1).
 
 **Brand starter pack (2026-10-02).** `brand/` holds the Ledger Card identity: symbol in
 three drawn tiers, hand-built wordmark, lockups, ZM authorship seal, icon set, four empty
@@ -2252,10 +2444,10 @@ standing owner-tier configuration, audited, not break-glass (D4). Platform desig
 sequencing corrected to match.
 
 **Building now:** the inventory core —
-`docs/superpowers/plans/2026-08-20-steward-inventory-core.md`. Tasks 1–6 are done and
-committed (Task 6 on 2026-10-13); Task 7 and the Task 8 adversarial pass remain. Module
-framework and cold chain follow once this ships, now with a real ledger to test the module
-boundary against.
+`docs/superpowers/plans/2026-08-20-steward-inventory-core.md`. Tasks 1–8 are done and
+committed (Tasks 6 and 7 on 2026-10-13, Task 8 on 2026-10-14); the axis E remedies await the
+author. Module framework and cold chain follow once this ships, now with a real ledger to test
+the module boundary against.
 
 **What Tasks 1–5 shipped, and the decisions inside them that are not in the plan:**
 

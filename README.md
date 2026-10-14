@@ -54,8 +54,9 @@ In development; there is no user interface yet. The database is built and verifi
 foundation (organisations, permissions, locations, audit, the platform owner tier) and the
 inventory core's items, batches, serials, units of measure, holdings, movement ledger, FEFO
 selection, keyset pagination, and transfers (dispatch and receipt through a system in-transit
-location), with structural gates that each prove they can fail. There are 63 migrations and 399
-tests. The collaboration stage (requests, approvals,
+location), with structural gates that each prove they can fail, and an adversarial review of the
+core whose findings are all fixed. There are 74 migrations and 429 tests. Remedies for what the
+volume measurement found await a decision. The collaboration stage (requests, approvals,
 notifications) and the interface are still to come.
 A starter brand identity is in `brand/`.
 
@@ -79,8 +80,9 @@ Repository documentation:
 
 | Command | What it checks | When |
 |---|---|---|
-| `npm test` | The full suite against `steward-dev` (about 20 minutes; every test rolls back) | Before every commit that changes SQL or tests |
+| `npm test` | The full suite against `steward-dev` (about 25 minutes; every test rolls back) | Before every commit that changes SQL or tests |
 | `npm run probe` | Cross-tenant isolation: every client-callable definer function called with another organisation's identifiers, every client-readable table read across the boundary, with planted leaks that must be caught (about 5 minutes; one transaction, rolled back). Exit 0 clean, 1 findings, 2 the probe could not prove itself | Before every push |
+| `node scripts/measure-scoped-reads.cjs 400000` | The scoped read paths at volume: seeded copies of the ledger, holdings, transfers and batches swapped in inside one rolled-back transaction (about 15 minutes, with a disk guard) | After a change to a list function, a visibility helper or a ledger index; never alongside the suite or the probe |
 
 ---
 
