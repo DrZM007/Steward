@@ -1422,4 +1422,54 @@ describe('structural invariants', () => {
       expect((await check()).missing).toEqual(['public.t8_key_probe']);
     });
   });
+
+  it('evaluates constant-argument helper calls once per query in policies and visibility helpers', async () => {
+    // Axis E remedy R1. A helper call written bare in a policy or a query runs
+    // once per row: visible_location_ids() ran detail_org_wide() and
+    // current_org_id() once per location (2,002 of each, about 85 ms on every
+    // list call), and the catalogue policies ran current_org_id() once per
+    // row. A call whose arguments are constants can be a scalar subquery,
+    // which Postgres evaluates once. A call taking the row's own value, such
+    // as is_member_of(org_id), cannot, and is not this gate's concern. Read
+    // from pg_policies and the helpers' bodies; one function serves the gate,
+    // its coverage floor and its negative control.
+    await withRollback(async (client) => {
+      const CALL = /steward_private\.\w+\((?:\s*'[^']*'(?:::[\w.]+)?\s*)?\)/g;
+      const check = async () => {
+        const { rows } = await client.query(`
+          select 'policy ' || tablename || '.' || policyname as obj,
+                 coalesce(qual, '') || ' ' || coalesce(with_check, '') as text
+          from pg_policies where schemaname in ('public','steward_private')
+          union all
+          select 'function ' || n.nspname || '.' || p.proname,
+                 substr(pg_get_functiondef(p.oid), strpos(pg_get_functiondef(p.oid), 'AS $function$'))
+          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'steward_private'
+            and (p.proname like 'visible\\_%' or p.proname = 'detail_org_wide')
+          order by 1`);
+        const bare: string[] = [];
+        let wrapped = 0;
+        for (const { obj, text } of rows as Array<{ obj: string; text: string }>) {
+          for (const m of text.matchAll(CALL)) {
+            if (/\(\s*select\s+$/i.test(text.slice(Math.max(0, m.index! - 30), m.index))) wrapped += 1;
+            else bare.push(`${obj}: ${m[0]}`);
+          }
+        }
+        return { objects: rows.length, wrapped, bare };
+      };
+      const { objects, wrapped, bare } = await check();
+      expect(objects).toBeGreaterThanOrEqual(22); // 18 policies and 4 helpers on 2026-10-14
+      expect(wrapped).toBeGreaterThanOrEqual(20);
+      expect(bare).toEqual([]);
+
+      // Negative control: a policy running current_org_id() once per row.
+      await client.query(`create table public.t8_policy_probe (org_id uuid not null)`);
+      await client.query(`
+        create policy t8_policy_probe_select on public.t8_policy_probe for select
+        using (org_id = steward_private.current_org_id())`);
+      expect((await check()).bare).toEqual([
+        'policy t8_policy_probe.t8_policy_probe_select: steward_private.current_org_id()',
+      ]);
+    });
+  });
 });
