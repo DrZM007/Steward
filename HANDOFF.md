@@ -172,8 +172,8 @@ Things that went wrong, recorded so they are not repeated:
   technician (`issue_stock` at the Lab), a Pharmacy viewer (`view_stock_detail` at the
   Pharmacy), an organisation-wide viewer.
 - `ledger-order.test.ts` takes about 80 s; the full suite is now about 22 minutes and 29 files.
-- The structural gates now number 21 in `invariants.test.ts` (tenant keys, ledger lock and NaN
-  added since Task 7).
+- The structural gates now number 20 in `invariants.test.ts` (NaN, tenant keys and the ledger
+  lock added since Task 7's 17), across 5 structural test files.
 - The probe now reports 37 client-callable definer functions and 10 internal ones.
 - `pg_stat_activity` showed nothing left open after the D4 timeout; the advisory-lock count was 0.
 - The machine lost DNS once on the evening of 2026-10-13 (266 `getaddrinfo ENOTFOUND` failures);
