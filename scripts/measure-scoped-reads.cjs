@@ -32,7 +32,7 @@
  * Every control in the plan's §5 fails the run rather than producing numbers.
  *
  * Usage (from the repo root):
- *   node scripts/measure-scoped-reads.cjs <N movements> [out.json]
+ *   node scripts/measure-scoped-reads.cjs <N movements> [out.json] [--no-probes]
  * N is split 3/4 for the measured organisation and 1/4 over four synthetic
  * tenants, each rounded down to whole blocks of ten. Nothing else may run
  * against the database during a run: the swap holds ACCESS EXCLUSIVE locks
@@ -268,7 +268,7 @@ function shape(plan, names) {
   if (!Number.isInteger(requested) || requested < 8000) {
     throw new Error('usage: measure-scoped-reads.cjs <N movements, at least 8000> [out.json]');
   }
-  const out = process.argv[3];
+  const out = process.argv[3] && !process.argv[3].startsWith('--') ? process.argv[3] : undefined;
 
   const client = new Client({
     connectionString: process.env.STEWARD_DB_URL,
@@ -289,6 +289,9 @@ function shape(plan, names) {
   const dbBefore = Number((await one('select pg_database_size(current_database()) as b')).b);
   const originalRows = {};
   for (const t of TABLES) originalRows[t] = (await one(`select count(*)::int as n from public.${t}`)).n;
+  // Axis E remedy R4 (20261014123000): batch visibility reads this kept set,
+  // so it is swapped too, seeded from the seeded ledger.
+  originalRows.batch_locations = (await one(`select count(*)::int as n from steward_private.batch_locations`)).n;
   results.dbBefore = MB(dbBefore);
   console.log(`database before: ${MB(dbBefore)}; real rows: ${JSON.stringify(originalRows)}`);
 
@@ -369,6 +372,8 @@ function shape(plan, names) {
     for (const t of TABLES) {
       await client.query(`create table public.${t}_axe (like public.${t} including all)`);
     }
+    await client.query(
+      'create table steward_private.batch_locations_axe (like steward_private.batch_locations including all)');
     let n = requested;
     const split = (total) => ({
       nm: Math.floor((total * 3) / 4 / 10) * 10,
@@ -404,6 +409,10 @@ function shape(plan, names) {
     await client.query(BATCHES_SQL, [orgId]);
     await client.query(HOLDINGS_SQL);
     await client.query(TRANSFERS_SQL, [orgId, users.wide, nt, nto]);
+    await client.query(`
+      insert into steward_private.batch_locations_axe (org_id, location_id, batch_id, first_arrived_at)
+      select org_id, to_location_id, batch_id, min(recorded_at) from public.stock_movements_axe
+      where to_location_id is not null and batch_id is not null group by 1, 2, 3`);
     results.n = nm + no; results.measuredLedgerRows = nm; results.otherLedgerRows = no;
     results.measuredTransfers = nt; results.otherTransfers = nto;
     results.seedSeconds = ((Date.now() - t0) / 1000).toFixed(1);
@@ -412,6 +421,9 @@ function shape(plan, names) {
       const r = await one(`select count(*)::int as n, pg_total_relation_size('public.${t}_axe') as b from public.${t}_axe`);
       sizes[t] = { rows: r.n, size: MB(Number(r.b)), bytesPerRow: Math.round(Number(r.b) / r.n) };
     }
+    const bl = await one(`select count(*)::int as n, pg_total_relation_size('steward_private.batch_locations_axe') as b
+                            from steward_private.batch_locations_axe`);
+    sizes.batch_locations = { rows: bl.n, size: MB(Number(bl.b)), bytesPerRow: Math.round(Number(bl.b) / Math.max(1, bl.n)) };
     results.copies = sizes;
     console.log(`seeded in ${results.seedSeconds} s: ${JSON.stringify(sizes)}`);
     const seededDb = Number((await one('select pg_database_size(current_database()) as b')).b);
@@ -433,6 +445,17 @@ function shape(plan, names) {
       control(copy.length === orig.length && mapped === orig.length && orig.length > 0,
         `C1 index set ${t}`, `${copy.length} copy indexes map one-to-one onto ${orig.length} originals`);
     }
+    {
+      const orig = await indexKeys(client, 'steward_private.batch_locations');
+      const copy = await indexKeys(client, 'steward_private.batch_locations_axe');
+      let mapped = 0;
+      for (const c of copy) {
+        const match = orig.filter((o) => o.key === c.key);
+        if (match.length === 1) { names[c.name] = match[0].name; mapped += 1; }
+      }
+      control(copy.length === orig.length && mapped === orig.length && orig.length > 0,
+        'C1 index set batch_locations', `${copy.length} copy indexes map one-to-one onto ${orig.length} originals`);
+    }
     results.controls.C1 = 'every copy maps one-to-one onto its original indexes';
 
     // --- Swap, then rebuild what a rename does not carry. -------------------------
@@ -440,6 +463,8 @@ function shape(plan, names) {
       await client.query(`alter table public.${t} rename to ${t}_real`);
       await client.query(`alter table public.${t}_axe rename to ${t}`);
     }
+    await client.query('alter table steward_private.batch_locations rename to batch_locations_real');
+    await client.query('alter table steward_private.batch_locations_axe rename to batch_locations');
     await client.query(`create or replace view steward_private.movement_effects as ${viewDef}`);
     await client.query('alter table public.batches enable row level security');
     if (batchFlags.force) await client.query('alter table public.batches force row level security');
@@ -453,6 +478,7 @@ function shape(plan, names) {
     if (batchGrants.anon_sel) await client.query('grant select on public.batches to anon');
     await client.query(`set local work_mem to default`);
     for (const t of TABLES) await client.query(`analyze public.${t}`);
+    await client.query('analyze steward_private.batch_locations');
     results.workMem = (await one('show work_mem')).work_mem;
 
     const swapped = {};
@@ -462,6 +488,13 @@ function shape(plan, names) {
       swapped[t] = s;
       control(s === sizes[t].rows && r === originalRows[t], `C2 swap ${t}`,
         `public.${t} holds ${s} (seeded ${sizes[t].rows}); the real table holds ${r}`);
+    }
+    {
+      const s2 = (await one('select count(*)::int as n from steward_private.batch_locations')).n;
+      const r2 = (await one('select count(*)::int as n from steward_private.batch_locations_real')).n;
+      swapped.batch_locations = s2;
+      control(s2 === sizes.batch_locations.rows && r2 === originalRows.batch_locations, 'C2 swap batch_locations',
+        `steward_private.batch_locations holds ${s2} (seeded ${sizes.batch_locations.rows}); the real table holds ${r2}`);
     }
     results.controls.C2 = swapped;
 
@@ -837,59 +870,63 @@ function shape(plan, names) {
     const ledgerRows = swapped.stock_movements;
     const transferRows = swapped.transfers;
 
-    // E4: a from-side location index for reconciliation.
-    await probe('e4_from_index',
-      ['create index axe_probe_from on public.stock_movements (org_id, from_location_id, item_id)'],
-      ledgerRows, async () => {
-        for (const rk of ['wide', 'lab', 'quiet']) await runShape('e4_from_index', rk, 'R1');
-      });
+    // The remedy probes ran before the remedies existed; after them, a run may
+    // skip them (--no-probes) and measure the remedies themselves.
+    if (!process.argv.includes('--no-probes')) {
+      // E4: a from-side location index for reconciliation.
+      await probe('e4_from_index',
+        ['create index axe_probe_from on public.stock_movements (org_id, from_location_id, item_id)'],
+        ledgerRows, async () => {
+          for (const rk of ['wide', 'lab', 'quiet']) await runShape('e4_from_index', rk, 'R1');
+        });
 
-    // E1: per-side location-time indexes; the list function as written, then
-    // the rewritten query (two ordered scans merged) a remedy would use.
-    await probe('e1_location_time',
-      ['create index axe_probe_to_time on public.stock_movements (org_id, to_location_id, occurred_at desc, id desc)',
-       'create index axe_probe_from_time on public.stock_movements (org_id, from_location_id, occurred_at desc, id desc)'],
-      ledgerRows, async () => {
-        for (const rk of ['lab', 'quiet']) await runShape('e1_location_time', rk, 'M1');
-        results.probes.e1_location_time.rewritten = {};
-        for (const rk of ['lab', 'quiet']) {
-          const rewritten = `
-            select * from (
-              (select m.id, m.occurred_at from public.stock_movements m
-                where m.org_id = $1 and m.from_location_id = any ($2::uuid[])
-                order by m.occurred_at desc, m.id desc limit ${PAGE})
-              union
-              (select m.id, m.occurred_at from public.stock_movements m
-                where m.org_id = $1 and m.to_location_id = any ($2::uuid[])
-                order by m.occurred_at desc, m.id desc limit ${PAGE})
-            ) u order by u.occurred_at desc, u.id desc limit ${PAGE}`;
-          results.probes.e1_location_time.rewritten[rk] = await explainOwner(rewritten, [orgId, readers[rk].vis]);
-        }
-      });
+      // E1: per-side location-time indexes; the list function as written, then
+      // the rewritten query (two ordered scans merged) a remedy would use.
+      await probe('e1_location_time',
+        ['create index axe_probe_to_time on public.stock_movements (org_id, to_location_id, occurred_at desc, id desc)',
+         'create index axe_probe_from_time on public.stock_movements (org_id, from_location_id, occurred_at desc, id desc)'],
+        ledgerRows, async () => {
+          for (const rk of ['lab', 'quiet']) await runShape('e1_location_time', rk, 'M1');
+          results.probes.e1_location_time.rewritten = {};
+          for (const rk of ['lab', 'quiet']) {
+            const rewritten = `
+              select * from (
+                (select m.id, m.occurred_at from public.stock_movements m
+                  where m.org_id = $1 and m.from_location_id = any ($2::uuid[])
+                  order by m.occurred_at desc, m.id desc limit ${PAGE})
+                union
+                (select m.id, m.occurred_at from public.stock_movements m
+                  where m.org_id = $1 and m.to_location_id = any ($2::uuid[])
+                  order by m.occurred_at desc, m.id desc limit ${PAGE})
+              ) u order by u.occurred_at desc, u.id desc limit ${PAGE}`;
+            results.probes.e1_location_time.rewritten[rk] = await explainOwner(rewritten, [orgId, readers[rk].vis]);
+          }
+        });
 
-    // E3: a partial index on open transfers.
-    await probe('e3_open_transfers',
-      [`create index axe_probe_open on public.transfers (org_id, dispatched_at desc, id desc)
-          where status in ('dispatched', 'part_received')`],
-      transferRows, async () => {
-        for (const rk of ['wide', 'lab', 'quiet']) {
-          await runShape('e3_open_transfers', rk, 'T3');
-          await runShape('e3_open_transfers', rk, 'T2');
-        }
-      });
+      // E3: a partial index on open transfers.
+      await probe('e3_open_transfers',
+        [`create index axe_probe_open on public.transfers (org_id, dispatched_at desc, id desc)
+            where status in ('dispatched', 'part_received')`],
+        transferRows, async () => {
+          for (const rk of ['wide', 'lab', 'quiet']) {
+            await runShape('e3_open_transfers', rk, 'T3');
+            await runShape('e3_open_transfers', rk, 'T2');
+          }
+        });
 
-    // E5: a covering index for "batches brought to a location". The copy's
-    // visibility map is unset inside the transaction, so an index-only scan
-    // still fetches heap pages here; heap fetches are reported.
-    await probe('e5_to_batch',
-      ['create index axe_probe_to_batch on public.stock_movements (to_location_id) include (batch_id)'],
-      ledgerRows, async () => {
-        for (const rk of ['lab', 'quiet']) {
-          await runShape('e5_to_batch', rk, 'V2');
-          await runShape('e5_to_batch', rk, 'V3');
-        }
-      });
+      // E5: a covering index for "batches brought to a location". The copy's
+      // visibility map is unset inside the transaction, so an index-only scan
+      // still fetches heap pages here; heap fetches are reported.
+      await probe('e5_to_batch',
+        ['create index axe_probe_to_batch on public.stock_movements (to_location_id) include (batch_id)'],
+        ledgerRows, async () => {
+          for (const rk of ['lab', 'quiet']) {
+            await runShape('e5_to_batch', rk, 'V2');
+            await runShape('e5_to_batch', rk, 'V3');
+          }
+        });
 
+    }
     // --- Report. ------------------------------------------------------------------
     console.log(`\nN = ${results.n} (${nm} measured organisation), transfers ${nt} + ${nto}; ` +
                 `baseline peak database ${results.peakDbBaseline}`);
@@ -928,6 +965,14 @@ function shape(plan, names) {
           [`public.${t}_real`, `public.${t}_axe`])).rows[0];
         state[t] = r;
         if (r.real_left || r.copy_left || r.n !== originalRows[t]) reverted = false;
+      }
+      {
+        const r = (await post.query(
+          `select to_regclass('steward_private.batch_locations_real') as real_left,
+                  to_regclass('steward_private.batch_locations_axe') as copy_left,
+                  (select count(*)::int from steward_private.batch_locations) as n`)).rows[0];
+        state.batch_locations = r;
+        if (r.real_left || r.copy_left || r.n !== originalRows.batch_locations) reverted = false;
       }
       const viewDep = (await post.query(
         `select distinct d.refobjid::regclass::text as rel
