@@ -994,6 +994,9 @@ describe('structural invariants', () => {
           { notClientCallable: 'reconcile_holdings_full is not callable by any client role', file: F.rs },
         ],
         record_movement: [{ test: "will not move stock at another organisation's location", file: F.mov }],
+        // Task 8 C4 (20261014113000): takes a key and a kind, derives the
+        // organisation itself; internal.
+        refuse_foreign_key_use: [{ notClientCallable: OTHER_INTERNAL, file: F.li }],
         // The full ledger write, carrying p_operation_id and p_transfer_id. Its
         // cross-scope behaviour is record_movement's, which delegates to it.
         record_movement_impl: [
@@ -1260,9 +1263,11 @@ describe('structural invariants', () => {
     // Read from the function bodies; one function serves the gate, its
     // coverage floor and its negative control.
     await withRollback(async (client) => {
-      // A thin SQL wrapper whose first and only act is to call
-      // record_movement_impl, which takes the lock itself.
-      const WRAPPERS = ['public.record_movement'];
+      // Wrappers whose first and only act is to call record_movement_impl,
+      // which takes the lock itself. public.record_movement was one until
+      // 20261014113000 (Task 8 C4); it now takes the lock first, to check the
+      // key namespace under it, and is held to the rule like every writer.
+      const WRAPPERS: string[] = [];
       const FIRST_LOCK_OR_WRITE =
         /for update|record_movement_impl\(|public\.record_movement\(|select_batches_fefo\(|insert into public\.stock_movements/;
       const check = async () => {
@@ -1376,6 +1381,45 @@ describe('structural invariants', () => {
       await client.query(`create table public.t8_text_probe (org_id uuid not null, note text)`);
       const { rows: caught } = await client.query(TEXT_COLUMNS);
       expect(caught.filter((r) => !r.bounded || !r.clean).map((r) => r.col)).toEqual(['t8_text_probe.note']);
+    });
+  });
+
+  it('checks the key namespace after the ledger lock in every function taking a client key', async () => {
+    // Task 8 C4 (20261014113000). A key lived in one of three places and each
+    // function looked only in its own, so one key could record two different
+    // operations. Every client-callable function taking p_client_generated_id
+    // must call steward_private.refuse_foreign_key_use, and after the ledger
+    // lock, which is what makes the check race-free. Read from the function
+    // bodies; one function serves the gate, its coverage floor and its
+    // negative control.
+    await withRollback(async (client) => {
+      const check = async () => {
+        const { rows } = await client.query(`
+          select n.nspname || '.' || p.proname as fn, pg_get_functiondef(p.oid) as def
+          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'public' and p.prokind = 'f'
+            and 'p_client_generated_id' = any (p.proargnames)
+            and has_function_privilege('authenticated', p.oid, 'execute')
+          order by 1`);
+        const missing: string[] = [];
+        for (const { fn, def } of rows as Array<{ fn: string; def: string }>) {
+          const body = def.slice(Math.max(0, def.indexOf('AS $function$')));
+          const lockAt = body.indexOf(":ledger'");
+          const callAt = body.indexOf('steward_private.refuse_foreign_key_use(p_client_generated_id');
+          if (lockAt < 0 || callAt < 0 || callAt < lockAt) missing.push(fn);
+        }
+        return { takers: rows.map((r) => r.fn as string), missing };
+      };
+      const { takers, missing } = await check();
+      expect(takers.length).toBeGreaterThanOrEqual(6); // 6 on 2026-10-14
+      expect(missing).toEqual([]);
+
+      // Negative control: a client function taking a key that never checks it.
+      await client.query(`
+        create function public.t8_key_probe(p_client_generated_id uuid) returns uuid
+        language sql security definer set search_path = '' as 'select $1'`);
+      await client.query('grant execute on function public.t8_key_probe(uuid) to authenticated');
+      expect((await check()).missing).toEqual(['public.t8_key_probe']);
     });
   });
 });

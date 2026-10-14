@@ -301,12 +301,14 @@ describe('operation_id cannot be set by a client', () => {
                has_function_privilege('anon', p.oid, 'execute') as anon
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'steward_private'
-          and p.proname in ('apply_holding_delta', 'has_permission_org_wide', 'validate_item_attributes', 'validate_page_limit')
+          and p.proname in ('apply_holding_delta', 'has_permission_org_wide', 'refuse_foreign_key_use',
+                            'validate_item_attributes', 'validate_page_limit')
         order by 1
       `);
       expect(rows.map((r) => r.proname)).toEqual([
         'apply_holding_delta',
         'has_permission_org_wide',
+        'refuse_foreign_key_use',
         'validate_item_attributes',
         'validate_page_limit',
       ]);
