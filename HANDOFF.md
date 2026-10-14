@@ -7,7 +7,107 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-13 13:05 SAST — Task 7 nearly done, a second security fix, handoff to Part 3
+## START HERE — 2026-10-14 11:15 SAST — Task 7 done; Task 8 found and fixed seven defects
+
+Session: "Steward — Part 3: Task 7 W4, then Task 8" (Claude Code, Code tab, "Steward" sidebar
+group, not pinned), picking up from the 13:05 entry below on the author's "apply w4 and keep
+going", "go", "do permissions and ledger yourself" and "keep going". Not a handoff: a record of
+where things stand, kept in step with the commits. Read
+`docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md` for the findings in full.
+
+### 1. Where things stand
+
+**Task 7 is done** (W4 `4f98d09`; results in its plan §9, `b8f923c`). **Task 8 is done apart
+from axis E (volume)**: the review is written; seven defects are fixed, each test-first in its
+own migration and commit; the rest are listed with severities, and four design decisions await
+the author. **Pushed through `6821a3c`**: another session (2026-10-14 09:59) committed a
+`.gitignore` line for `.claude/` and pushed, which carried everything from `4f98d09` to
+`fc868f4` to origin. `734888b` (D2) and the docs commit carrying this entry are local (ask).
+
+State, verified 2026-10-14 SAST:
+
+- **63 migrations** live and 63 files (`20261013174000` the newest).
+- **Full suite 399/399 across 28 files** (1,234 s, the run before the D2 commit). An earlier run on the
+  evening of the 13th failed 266 tests with `getaddrinfo ENOTFOUND` for the pooler: the machine
+  lost DNS mid-run (the MCP servers dropped at the same moment). Not a code failure; rerun after
+  the network returned.
+- Cross-tenant probe `node scripts/probe-cross-tenant.cjs`: exit 0 (99 slots, 15 tables, 8
+  internal functions, every planted leak caught).
+
+### 2. Commits since the 13:05 entry, in order
+
+| Commit | What |
+|---|---|
+| `4f98d09` | Task 7 W4: the 46 scope-violation waivers as checked claims, four gap tests |
+| `b8f923c` | docs: Task 7 results; the project record's counts brought current |
+| `12fe0d2` | **fix(security)**: `assign_role` checks the scope of every key it grants (A1, HIGH) and the scope location's organisation (A2) — `20261013150000` |
+| `a646822` | test: `scripts/probe-cross-tenant.cjs` |
+| `0ec71a1` | **fix(security)**: no children under the in-transit location; "no site" fails closed (B1, HIGH) — `20261013170000` |
+| `09a4818` | fix: every numeric column refuses NaN, plus a structural gate (C1, HIGH) — `20261013171000` |
+| `75057c2` | fix: transfer calls lock before their replay lookup (D1, HIGH) — `20261013172000` |
+| `5d92917` | test: the tracking-mode plan test plans against its own seeded copy of the ledger |
+| `fc868f4` | fix: a movement's idempotency key replays only the same movement (C2) — `20261013173000` |
+| `6821a3c` | `.gitignore` gains `.claude/` (another session; it also pushed) |
+| `734888b` | fix: `issue_stock_fefo` serialises calls sharing a key (D2) — `20261013174000` |
+
+### 3. Decisions, each with its reason
+
+- **Two defects in one function shipped in one security migration** (`assign_role`, A1 and A2):
+  same function, same rule (spec 7.5 and identifier scoping); still a security-only commit.
+- **Three fixes verified by one full-suite run and committed separately** (`0ec71a1`,
+  `09a4818`, `75057c2`): 20 minutes per run; each commit carries only its own migration and
+  tests, and the security one is first.
+- **NaN fixed by constraints, not function checks**, plus a gate, because a constraint makes the
+  failure impossible on every path and the gate keeps future columns covered.
+- **B1 fixed in both halves** (trigger refusing the shape, rule failing closed): the lesson from
+  Task 6 was to stop trusting the category, not only to stop clients making it.
+- **The plan-shape test now owns its statistics** (copy-and-swap), because axis D's committed
+  rows broke it with no code change.
+- **Axes B and C were run in this session**, not by fresh-eyes subagents: three of the four
+  subagents stopped on the account's API spend limit, and the author chose this. The review says
+  so.
+
+### 4. Things that went wrong
+
+- I told the author a root-level department probably reopened the Task 6 escalation; a CHECK
+  constraint already forbade it. The live probe found the real door (a child of in-transit).
+  Observation 127.
+- My first migration for D1 was numbered before two already applied; `db push` refused it, and
+  it was renumbered `20261013172000`.
+- `v_existing` in `record_movement_impl` is now declared and unused (C2); left, deliberately.
+- Committed harness data, by design: the concurrency organisation `…08a0` (eight transfers from
+  D1's reproductions disagree with their ledger legs) and `…71f8` (one transfer from the red run
+  of D1's test). Append-only; any future transfer reconciliation should expect them.
+
+### 5. Open, for the author
+
+1. **Push** `734888b` and the docs commit (everything before them is on origin).
+2. **A4: detail access is not scoped** (spec 7.3; matters for the pharmacy).
+3. **A3: composite foreign keys carrying `org_id`** (33 keys).
+4. **A5: `has_permission(key, NULL)` means "anywhere"** in nine functions.
+5. **C3: reason type against movement type** (mapping proposed in the review).
+6. **D3: the `seq` cursor skips rows committed out of order.**
+7. **W1: revoke client execute on `write_audit`?** (recommended).
+8. **Q3: the probe as a standing pre-push check?** (recommended, opt-in, not in the suite).
+9. **Axis E (volume)**, not run: needs the database to itself.
+10. The pharmacy stock list: when it arrives, a fit-gap document (configuration against gaps),
+    kept out of the repo, no patient data, structure read first.
+
+### 6. Files created or edited
+
+Migrations `20261013150000`, `170000`, `171000`, `172000`, `173000`, `174000`; tests in
+`permissions`, `locations`, `movement-helpers`, `movements`, `transfers`, `fefo`,
+`organisations`, `ledger-integrity`, `invariants`; `scripts/probe-cross-tenant.cjs`; the Task 7
+plan, the W4 staging file, the Task 8 review; README and this file.
+
+### 7. Memory and docs
+
+Memory: `steward-project.md`, `steward-security-lessons.md` (the escalation lesson's third
+occurrence; foreign keys without `org_id`). Observations 123–128 in the skill log.
+
+---
+
+## 2026-10-13 13:05 SAST — Task 7 nearly done, a second security fix, handoff to Part 3
 
 Session: "Steward — Part 2: D2 index measurement" (Claude Code, Code tab), continuing from the
 12:25 entry below after the author's "push, planj 7 and 8", the four plan answers, and "keep
@@ -1224,10 +1324,12 @@ measurement with no schema change, and its tracking-mode trigger follow-up (2026
 **Task 6, transfers** (2026-10-13), whose research found and whose Phase 0 fixed a live
 privilege escalation through caller-made in-transit locations. Then **Task 7** (2026-10-13),
 whose waiver audit found and fixed a second live cross-tenant read (three client-callable
-movement helpers; `e7fe719`). **57 migrations**, **28 test files, 390 tests**, all passing
-2026-10-13 (full run on the Task 7 W4 tree).
+movement helpers; `e7fe719`). Then **Task 8** (2026-10-13/14), the adversarial pass: seven
+defects fixed, two of them security (see `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md`).
+**63 migrations**, **28 test files, 399 tests**, all passing 2026-10-14.
 
-Remaining in the core plan: Task 8 (adversarial pass). **D3 closed, not built** (2026-10-01): measured at 1–5 statements
+Remaining in the core plan: Task 8's axis E (volume) and the author's decisions on its open
+findings. **D3 closed, not built** (2026-10-01): measured at 1–5 statements
 saved per movement, not worth rewriting the helper signatures — see §8 of
 `docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`. **D6 done**
 (`docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`). **D8 gate and C4 done**
@@ -1250,8 +1352,8 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-13 13:05 (dated entry: Task 7 nearly done, a second security fix,
-handoff to Part 3). Header kept in
+**Handoff updated:** 2026-10-14 11:15 (dated entry: Task 7 done; Task 8 found and fixed seven
+defects). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -1453,7 +1555,11 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     staging file `2026-10-13-task-7-w4-staged.md` is history.
 26. **Task 8 adversarial pass plan** —
     `docs/superpowers/plans/2026-10-13-task-8-adversarial-pass.md`. Six attack axes, fresh-eyes
-    subagents for four of them. Approved; in progress.
+    subagents for four of them. Approved; done 2026-10-14 apart from axis E (volume).
+27. **Task 8 adversarial review** —
+    `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md`. Seven defects fixed (two
+    security), the open findings by severity, four design decisions, the contradictions, and
+    what held. `scripts/probe-cross-tenant.cjs` is its re-runnable cross-tenant probe.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -1515,8 +1621,8 @@ future non-bypassing role.
 - `.env` working, verified by live connection.
 - **Foundation Tasks 0–7, inventory core Tasks 1–7, and two complete review-remediation
   rounds, then D2 pagination, D4, D6, the D8 gate, C4, the tracking-mode trigger fix, Task 6
-  (transfers) and Task 7 (structural gates).** 57 migrations applied (live and folder agree,
-  2026-10-13), 390 tests across 28 files, passing 2026-10-13. The migration
+  (transfers), Task 7 (structural gates) and Task 8's fixes.** 63 migrations applied (live and
+  folder agree, 2026-10-14), 399 tests across 28 files, passing 2026-10-14. The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
   2026-10-01 before D6, which applied two more.
@@ -1553,14 +1659,15 @@ if it ever stops firing, `scripts/keepalive.log` stops growing — check that fi
 - Collaboration (requests, approvals, notifications) and the interface. Requests are
   deliberately NOT in the inventory core plan; they are the collaboration stage.
 
-**Seven permission keys are defined but referenced by no SQL**, because they gate features
-not yet built: `view_stock_detail`, `view_cross_department_availability`, `raise_request`,
-`approve_request`, `perform_stocktake`, `manage_users`, `manage_roles`. That is by design —
+**Six permission keys are defined but referenced by no SQL** (corrected 2026-10-14: earlier
+revisions said seven and listed `manage_users`, which `assign_role` checks), because they gate
+features not yet built: `view_stock_detail`, `view_cross_department_availability`,
+`raise_request`, `approve_request`, `perform_stocktake`, `manage_roles`. That is by design —
 the enum was written once so the permission model would not need migrating every stage — but
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **390 tests across 28 files, roughly 20 minutes**:
+**Test suite:** `npm test` → `vitest run`. **399 tests across 28 files, roughly 20 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -1837,11 +1944,13 @@ reasoning behind the remaining items.
 2026-09-15, D6 done 2026-10-01, D3 closed 2026-10-01, D8 gate and C4 done 2026-10-06, the D2
 index-selection measurement done 2026-10-12, Task 6 done 2026-10-13):
 
-1. **Task 8**, approved (`docs/superpowers/plans/2026-10-13-task-8-adversarial-pass.md`). Task 7
-   is done (W1–W6, `229db4b` to `4f98d09`). Task 8 should start from the class of attack Tasks 6
-   and 7 found: a rule or a helper that trusts something a client controls. It should also
-   consider a standing in-transit reconciliation function. Its automated cross-tenant probe is
-   being written in Part 3 on the author's "keep going".
+1. **The author's decisions on Task 8's open findings**, listed in the START HERE entry §5 and
+   in `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md` Part 2 (detail access
+   scoping, composite foreign keys, `has_permission(key, NULL)`, reason types, the `seq` cursor,
+   `write_audit`, the probe as a pre-push check), then axis E (volume). Tasks 7 and 8's fixes are
+   done. A standing in-transit reconciliation function is still worth considering: D1's
+   reproductions showed transfer records can disagree with the ledger while
+   `reconcile_holdings` stays clean.
 2. **Optional, each its own plan:** the remaining follow-ups in §8.7 of
    `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md` (the tracking-mode
    trigger fix was done 2026-10-13). Location-history indexing should be decided before the
