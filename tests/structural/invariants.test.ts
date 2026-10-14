@@ -1259,6 +1259,58 @@ describe('structural invariants', () => {
     });
   });
 
+  it('takes the ledger lock before any row lock in every function that writes the ledger', async () => {
+    // Task 8 D3-D6 (20261014093000). Ledger writes in one organisation must
+    // run one at a time, so movements commit in seq order and no two writers
+    // lock holdings in opposite orders. That holds only if EVERY writer takes
+    // the organisation's ledger lock before its first row lock or ledger call;
+    // one that forgot would reopen all four findings without failing a test.
+    // Read from the function bodies; one function serves the gate, its
+    // coverage floor and its negative control.
+    await withRollback(async (client) => {
+      // A thin SQL wrapper whose first and only act is to call
+      // record_movement_impl, which takes the lock itself.
+      const WRAPPERS = ['public.record_movement'];
+      const FIRST_LOCK_OR_WRITE =
+        /for update|record_movement_impl\(|public\.record_movement\(|select_batches_fefo\(|insert into public\.stock_movements/;
+      const check = async () => {
+        const { rows } = await client.query(`
+          select n.nspname || '.' || p.proname as fn, pg_get_functiondef(p.oid) as def
+          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname in ('public','steward_private') and p.prokind = 'f'`);
+        const writers: string[] = [];
+        const late: string[] = [];
+        for (const { fn, def } of rows as Array<{ fn: string; def: string }>) {
+          const at = def.indexOf('AS $function$');
+          const body = at >= 0 ? def.slice(at) : def;
+          if (!/record_movement_impl\(|public\.record_movement\(|insert into public\.stock_movements/.test(body)) continue;
+          writers.push(fn);
+          if (WRAPPERS.includes(fn)) {
+            if (/for update/.test(body)) late.push(`${fn} (a wrapper that locks)`);
+            continue;
+          }
+          const lockAt = body.indexOf(":ledger'");
+          const firstAt = body.search(FIRST_LOCK_OR_WRITE);
+          if (lockAt < 0 || (firstAt >= 0 && lockAt > firstAt)) late.push(fn);
+        }
+        return { writers, late };
+      };
+      const { writers, late } = await check();
+      expect(writers.length).toBeGreaterThanOrEqual(8); // 8 on 2026-10-14
+      expect(late).toEqual([]);
+
+      // Negative control: a writer that calls the ledger without the lock.
+      await client.query(`
+        create function public.t8_ledger_lock_probe() returns void
+        language plpgsql security definer set search_path = ''
+        as $$ begin
+          perform steward_private.record_movement_impl(
+            null, null, null, null, null, null, null, null, null);
+        end $$`);
+      expect((await check()).late).toEqual(['public.t8_ledger_lock_probe']);
+    });
+  });
+
   it('refuses NaN in every numeric column', async () => {
     // Task 8 (2026-10-13). numeric accepts 'NaN', and Postgres sorts NaN above
     // every number, so a CHECK (quantity > 0) lets it through. A single NaN
