@@ -1338,4 +1338,44 @@ describe('structural invariants', () => {
       expect(caught.filter((r) => !r.excludes_nan).map((r) => r.col)).toEqual(['t8_nan_probe.q']);
     });
   });
+
+  it('bounds the length and the characters of every text column', async () => {
+    // Task 8 C5 (20261014112000). Every text column was unbounded, so
+    // 100,000-character names were stored, and a right-to-left override was
+    // accepted in an item code. Each text column now carries a length bound
+    // and a character rule, as check constraints on that column alone (code
+    // 64, name 200, note 2,000, system 64); a new text column without both
+    // fails here. One query text serves the gate, its coverage floor and its
+    // negative control.
+    await withRollback(async (client) => {
+      const TEXT_COLUMNS = `
+        select c.relname || '.' || a.attname as col,
+               exists (
+                 select 1 from pg_constraint con
+                 where con.conrelid = c.oid and con.contype = 'c' and con.conkey = array[a.attnum]
+                   and strpos(pg_get_constraintdef(con.oid), 'char_length(' || a.attname || ') <= ') > 0
+               ) as bounded,
+               exists (
+                 select 1 from pg_constraint con
+                 where con.conrelid = c.oid and con.contype = 'c' and con.conkey = array[a.attnum]
+                   and strpos(pg_get_constraintdef(con.oid), a.attname || ' !~ ') > 0
+               ) as clean
+        from pg_attribute a
+        join pg_class c on c.oid = a.attrelid
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname in ('public','steward_private')
+          and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
+          and a.atttypid = 'text'::regtype
+        order by 1
+      `;
+      const { rows } = await client.query(TEXT_COLUMNS);
+      expect(rows.length).toBeGreaterThanOrEqual(29); // 29 on 2026-10-14
+      expect(rows.filter((r) => !r.bounded || !r.clean).map((r) => r.col)).toEqual([]);
+
+      // Negative control: a text column with neither check.
+      await client.query(`create table public.t8_text_probe (org_id uuid not null, note text)`);
+      const { rows: caught } = await client.query(TEXT_COLUMNS);
+      expect(caught.filter((r) => !r.bounded || !r.clean).map((r) => r.col)).toEqual(['t8_text_probe.note']);
+    });
+  });
 });

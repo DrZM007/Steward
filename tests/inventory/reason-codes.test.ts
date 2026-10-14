@@ -233,16 +233,21 @@ describe('discrete units and rounding', () => {
         const b = await client.query(
           `select public.create_unit_of_measure('B','B',false) as id`,
         );
+        // Until Task 8 C5 (20261014112000) this set 0.3333333333 and the column
+        // silently rounded it to 0.333333, so converting 1 tested the storage,
+        // not the conversion. A factor must now be exact to six decimals; the
+        // product 0.5 x 0.333333 = 0.1666665 has seven, so the result proves
+        // convert_quantity's own rounding.
         await client.query(
-          `select public.set_unit_conversion($1,$2,0.3333333333,now() - interval '1 minute')`,
+          `select public.set_unit_conversion($1,$2,0.333333,now() - interval '1 minute')`,
           [a.rows[0].id, b.rows[0].id],
         );
         const { rows } = await client.query(
-          `select public.convert_quantity($1,$2,1,now()) as qty`,
+          `select public.convert_quantity($1,$2,0.5,now()) as qty`,
           [a.rows[0].id, b.rows[0].id],
         );
         // Six decimal places, not whatever numeric multiplication produced.
-        expect(rows[0].qty).toBe('0.333333');
+        expect(rows[0].qty).toBe('0.166667');
       });
     });
   });
