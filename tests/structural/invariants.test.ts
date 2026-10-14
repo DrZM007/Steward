@@ -1472,4 +1472,35 @@ describe('structural invariants', () => {
       ]);
     });
   });
+
+  it('plans every list function per call, never generically', async () => {
+    // Axis E remedy R3. The list functions filter with catch-alls such as
+    // ($1 is null or status = $1). Under a generic plan none of them can be an
+    // index condition, and the plan cache switched list_transfers to generic
+    // plans at volume, where a department's transfer list walked all 37,110
+    // transfers and an index on open transfers went unused. D2 had found
+    // list_stock_movements never switching; one that does is enough to pin them
+    // all. One query text serves the gate, its coverage floor and its negative
+    // control.
+    await withRollback(async (client) => {
+      const LIST_FUNCTIONS = `
+        select p.proname,
+               'plan_cache_mode=force_custom_plan' = any (coalesce(p.proconfig, '{}')) as pinned
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proname like 'list\\_%'
+        order by 1
+      `;
+      const { rows } = await client.query(LIST_FUNCTIONS);
+      expect(rows.length).toBeGreaterThanOrEqual(6); // 6 on 2026-10-14
+      expect(rows.filter((r) => !r.pinned).map((r) => r.proname)).toEqual([]);
+
+      // Negative control: a list function left to the plan cache.
+      await client.query(`
+        create function public.list_unpinned_probe(p_limit int) returns setof int
+        language sql stable security definer set search_path = '' as 'select 1'`);
+      const { rows: caught } = await client.query(LIST_FUNCTIONS);
+      expect(caught.filter((r) => !r.pinned).map((r) => r.proname)).toEqual(['list_unpinned_probe']);
+    });
+  });
 });
