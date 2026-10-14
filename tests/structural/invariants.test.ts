@@ -589,7 +589,6 @@ describe('structural invariants', () => {
       'public.create_batch',
       'public.create_reason_code',
       'public.create_serial',
-      'steward_private.block_deactivation_with_children',
       'steward_private.block_disposed_serial_revival',
       'steward_private.current_org_id',
       'steward_private.has_permission',
