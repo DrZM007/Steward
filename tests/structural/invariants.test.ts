@@ -594,7 +594,6 @@ describe('structural invariants', () => {
       'public.create_unit_of_measure',
       'public.deactivate_item',
       'public.define_item_attribute',
-      'public.issue_stock_fefo',
       'public.reactivate_serial',
       'public.set_unit_conversion',
       'public.update_item',

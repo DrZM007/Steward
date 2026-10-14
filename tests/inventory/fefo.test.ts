@@ -493,3 +493,105 @@ describe('issuing by FEFO', () => {
     });
   });
 });
+
+// Concurrency: committed fixtures in one fixed organisation, never deleted
+// (the ledger pins them); each run receives fresh stock.
+const FEFO_RACE_ORG_ID = '00000000-0000-4000-8000-0000000071fa';
+const FEFO_RACE_USER_ID = '00000000-0000-4000-8000-0000000071fb';
+
+describe('FEFO replays under concurrency', () => {
+  it('refuses a second FEFO issue racing the first with the same key but a different request', async () => {
+    // Task 8 (2026-10-13), found by the concurrency review. The "key reused
+    // with different arguments" check ran against committed legs only, and two
+    // calls for different items allocate different batches, so nothing made
+    // the second wait: both committed under one key, one caller's replay was
+    // then refused and the other's returned both callers' legs.
+    const orgId = FEFO_RACE_ORG_ID;
+    const claims = JSON.stringify({ sub: FEFO_RACE_USER_ID, role: 'authenticated' });
+    const setup = await pool.connect();
+    const asCaller = async (cx: PoolClient) => {
+      await cx.query('begin');
+      await cx.query('set local role authenticated');
+      await cx.query(`select set_config('request.jwt.claims',$1,true)`, [claims]);
+    };
+    try {
+      await setup.query(
+        `insert into public.organisations (id,name) values ($1,'FEFO replay race harness')
+         on conflict (id) do nothing`, [orgId]);
+      await setup.query(
+        `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)
+         on conflict do nothing`, [orgId, FEFO_RACE_USER_ID]);
+      let role = await setup.query(
+        `select id from public.roles where org_id = $1 and name = 'Seeded'`, [orgId]);
+      if (role.rowCount === 0) {
+        role = await setup.query(
+          `insert into public.roles (org_id,name,permissions)
+           values ($1,'Seeded',$2::public.permission_key[]) returning id`, [orgId, ALL]);
+      }
+      await setup.query(
+        `insert into public.role_assignments (org_id,user_id,role_id)
+         select $1,$2,$3
+         where not exists (select 1 from public.role_assignments
+                           where org_id = $1 and user_id = $2 and role_id = $3)`,
+        [orgId, FEFO_RACE_USER_ID, role.rows[0].id]);
+
+      await asCaller(setup);
+      const items: Array<{ itemId: string; siteId: string }> = [];
+      for (const code of ['FEFO-RACE-1', 'FEFO-RACE-2']) {
+        const found = await setup.query(
+          `select i.id as item_id, l.id as site_id from public.items i, public.locations l
+            where i.org_id = $1 and i.code = $2 and l.org_id = $1 and l.name = 'Site ' || $2`,
+          [orgId, code]);
+        if (found.rowCount === 0) {
+          items.push(await seedBatchItem(setup, code));
+        } else {
+          items.push({ itemId: found.rows[0].item_id, siteId: found.rows[0].site_id });
+        }
+      }
+      for (const { itemId, siteId } of items) {
+        await receiveBatch(setup, itemId, siteId, `LOT-${randomUUID().slice(0, 8)}`, '2099-01-31', 5);
+      }
+      await setup.query('commit');
+
+      const key = randomUUID();
+      const a = await pool.connect();
+      const b = await pool.connect();
+      let outcome = { ok: false, error: '' };
+      try {
+        await asCaller(a);
+        await asCaller(b);
+        const bPid = (await b.query('select pg_backend_pid() as pid')).rows[0].pid as number;
+        await a.query(`select * from public.issue_stock_fefo($1,$2,2,'used',$3)`,
+          [items[0].itemId, items[0].siteId, key]);
+        let settled = false;
+        const second = b.query(`select * from public.issue_stock_fefo($1,$2,2,'used',$3)`,
+          [items[1].itemId, items[1].siteId, key])
+          .then(() => ({ ok: true, error: '' }), (e: Error) => ({ ok: false, error: `${(e as Error & { code?: string }).code} ${e.message}` }))
+          .finally(() => { settled = true; });
+        // With the fix, B waits on the key's lock until A commits. Without it, B
+        // has nothing to wait for and finishes on its own; allow up to 3 s.
+        for (let i = 0; i < 30 && !settled; i += 1) {
+          const w = await setup.query(`select wait_event_type from pg_stat_activity where pid = $1`, [bPid]);
+          if (w.rows[0]?.wait_event_type === 'Lock') break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        await a.query('commit');
+        outcome = await second;
+        await b.query(outcome.ok ? 'commit' : 'rollback');
+      } finally {
+        a.release();
+        b.release();
+      }
+
+      expect(outcome.ok).toBe(false);
+      expect(outcome.error).toMatch(/^22023 idempotency key reused with different arguments/);
+      const legs = await setup.query(
+        `select count(distinct item_id)::int as items, count(*)::int as n
+           from public.stock_movements where org_id = $1 and operation_id = $2`, [orgId, key]);
+      expect(legs.rows[0].items).toBe(1);
+    } finally {
+      await setup.query('rollback').catch(() => {});
+      setup.release();
+    }
+  });
+});
