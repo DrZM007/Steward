@@ -21,6 +21,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { pool, withRollback, asUser } from '../helpers/db';
+import { swapInSeededCopies, copyOf } from '../helpers/volume-fixture';
 
 afterAll(async () => {
   await pool.end();
@@ -230,9 +231,10 @@ describe('visibility costs a bounded number of helper calls', () => {
     // could not see it. This test reads the plan, against its own copy of
     // batches in which the organisation holds FILLER batches the member has
     // never had, analysed and swapped in under the real name inside the
-    // rolled-back transaction (the method of the tracking-mode test in
-    // movements.test.ts). A rename leaves the policies, RLS flags and grant on
-    // the original table, so they are recreated on the copy from the catalogue.
+    // rolled-back transaction by tests/helpers/volume-fixture.ts, which also
+    // recreates the policies, RLS flags and grant a rename leaves behind.
+    // tests/inventory/read-path-plans.test.ts carries the same check for every
+    // read and kind of reader.
     type PlanNode = {
       'Node Type': string;
       'Relation Name'?: string;
@@ -260,29 +262,14 @@ describe('visibility costs a bounded number of helper calls', () => {
          select $1, $2, b.id, $3, 1, 'receipt', 'purchase', gen_random_uuid() from b`,
         [orgId, itemId, w.firstDept]);
 
-      const { rows: policies } = await client.query(
-        `select policyname, cmd, roles::text[] as roles, qual, with_check, permissive
-           from pg_policies where schemaname = 'public' and tablename = 'batches' order by policyname`);
-      expect(policies.length).toBeGreaterThanOrEqual(1);
-      await client.query(`create table public.batches_vc (like public.batches including all)`);
-      await client.query(`insert into public.batches_vc select * from public.batches where org_id = $1`, [orgId]);
-      await client.query(
-        `insert into public.batches_vc (org_id, item_id, lot_number, expiry_date)
-         select $1, $2, 'F-' || n, current_date + (n % 700) from generate_series(1, ${FILLER}) n`,
-        [orgId, itemId]);
-      await client.query(`analyze public.batches_vc`);
-      await client.query(`alter table public.batches rename to batches_vc_real`);
-      await client.query(`alter table public.batches_vc rename to batches`);
-      await client.query(`alter table public.batches enable row level security`);
-      await client.query(`alter table public.batches force row level security`);
-      for (const p of policies) {
-        const to = (p.roles as string[]).map((r) => (r === 'public' ? 'public' : `"${r}"`)).join(', ');
+      const batchesTable = { schema: 'public', table: 'batches' } as const;
+      await swapInSeededCopies(client, [batchesTable], async () => {
+        await client.query(`insert into ${copyOf(batchesTable)} select * from public.batches where org_id = $1`, [orgId]);
         await client.query(
-          `create policy ${p.policyname} on public.batches as ${p.permissive.toLowerCase()}` +
-          ` for ${p.cmd.toLowerCase()} to ${to}` +
-          `${p.qual ? ` using (${p.qual})` : ''}${p.with_check ? ` with check (${p.with_check})` : ''}`);
-      }
-      await client.query(`grant select on public.batches to authenticated`);
+          `insert into ${copyOf(batchesTable)} (org_id, item_id, lot_number, expiry_date)
+           select $1, $2, 'F-' || n, current_date + (n % 700) from generate_series(1, ${FILLER}) n`,
+          [orgId, itemId]);
+      });
 
       // The organisation-wide viewer sees every batch of the copy: the swap
       // carried the policy.
