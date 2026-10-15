@@ -79,7 +79,8 @@ async function seedWorld(client: PoolClient) {
   };
 }
 
-const HELPERS = ['current_org_id', 'detail_org_wide', 'is_member_of'];
+const HELPERS = ['current_org_id', 'detail_org_wide', 'is_member_of', 'visible_location_ids',
+  'visible_batch_ids'];
 
 /** Executions of each helper made by `fn`, read from this transaction's counters. */
 async function helperCalls(client: PoolClient, fn: () => Promise<unknown>) {
@@ -151,6 +152,68 @@ describe('visibility costs a bounded number of helper calls', () => {
         expect(`${label}: ${n}`).toBe(`${label}: ${DEPARTMENTS}`);
         expect(`${label}: ${calls.current_org_id <= 6 && calls.detail_org_wide <= 3}`).toBe(`${label}: true`);
       }
+    });
+  });
+
+  it('never builds the visible set for an organisation-wide viewer, who sees everything anyway', async () => {
+    // The organisation-wide short circuit (2026-10-15). After R1-R4 an
+    // organisation-wide viewer still had the batches policy build an array of
+    // every batch in the organisation (27 ms for a 50-row read at 30,000
+    // batches) and each list function an array of every location, only to test
+    // every row against it. Asking "organisation-wide?" first makes both
+    // unnecessary. A department member still builds its set once.
+    await withRollback(async (client) => {
+      await client.query(`set local track_functions = 'all'`);
+      const w = await seedWorld(client);
+      const { rows: org } = await client.query(
+        `select org_id, (select id from public.items i where i.org_id = l.org_id limit 1) as item
+           from public.locations l where l.id = $1`, [w.firstDept]);
+      const [orgId, itemId] = [org[0].org_id, org[0].item];
+      await client.query(
+        `insert into public.batches (org_id, item_id, lot_number, expiry_date)
+         select $1, $2, 'L-' || n, current_date + n from generate_series(1, 5) n`, [orgId, itemId]);
+      await client.query(
+        `insert into public.stock_movements
+           (org_id, item_id, batch_id, to_location_id, quantity, movement_type, reason_code, client_generated_id)
+         select $1, $2, b.id, $3, 1, 'receipt', 'purchase', gen_random_uuid()
+           from public.batches b where b.org_id = $1 and b.lot_number in ('L-1', 'L-2')`,
+        [orgId, itemId, w.firstDept]);
+
+      const read = async (user: string, sql: string, params: unknown[] = []) => {
+        let n = -1;
+        const calls = await helperCalls(client, () => asUser(client, user, async () => {
+          n = (await client.query(sql, params)).rows[0]?.n ?? 0;
+        }));
+        return { n, calls };
+      };
+      const batches = `select count(*)::int as n from public.batches`;
+      const holdings = `select count(*)::int as n from public.list_stock_holdings(null, null, null, 50)`;
+      const atDept = `select count(*)::int as n from public.list_stock_holdings(null, $1::uuid, null, 50)`;
+
+      // The organisation-wide viewer: every batch, and no visible set built.
+      const wideBatches = await read(w.orgWide, batches);
+      expect(wideBatches.n).toBe(5);
+      expect(wideBatches.calls.visible_batch_ids).toBe(0);
+      const wideList = await read(w.orgWide, holdings);
+      expect(wideList.calls.visible_location_ids).toBe(0);
+      // A named location of the organisation is still accepted, and one that
+      // does not exist still refused as before.
+      expect((await read(w.orgWide, atDept, [w.firstDept])).calls.visible_location_ids).toBe(0);
+      await asUser(client, w.orgWide, async () => {
+        await client.query('savepoint absent');
+        const refused = await client
+          .query(atDept, [randomUUID()])
+          .then(() => null, (e: Error & { code?: string }) => e.code);
+        await client.query('rollback to savepoint absent');
+        expect(refused).toBe('42704');
+      });
+
+      // Positive control: the department member builds its set once, and sees
+      // only the batches brought to its department.
+      const scopedBatches = await read(w.scoped, batches);
+      expect(scopedBatches.n).toBe(2);
+      expect(scopedBatches.calls.visible_batch_ids).toBe(1);
+      expect((await read(w.scoped, holdings)).calls.visible_location_ids).toBe(1);
     });
   });
 });
