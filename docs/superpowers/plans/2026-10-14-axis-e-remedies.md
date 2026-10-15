@@ -149,8 +149,9 @@ walked matter, they are shown.
   the organisation when `detail_org_wide()` is true, without materialising the list. **Built
   2026-10-15** (`20261015090000`, `docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md`)
   and measured the same day (its §7): the organisation-wide reads fell as expected, but the
-  policy's OR made department members' batch reads walk the organisation's batches. Remedy options
-  in its §8.
+  policy's OR made department members' batch reads walk the organisation's batches. Remedy A (its
+  §9, `20261015100000`) took it back out of the policies: this residual stands for batch and serial
+  reads, and the list-call residual below is gone.
 - **Organisation-wide list calls at 5–17 ms** carry a 2,002-element visible array into each list
   statement. Small next to the 90 ms removed; the same short-circuit would remove it.
 - `reconcile_holdings_full` took 3,899 ms here against 2,152 ms in §8 on fewer rows. It is one

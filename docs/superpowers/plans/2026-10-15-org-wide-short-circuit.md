@@ -5,7 +5,9 @@ Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUT
 
 **Status:** **approved 2026-10-15** as written (the author's "keep going" on the plan); built
 (`5520814`, `20261015090000`). **Measured at volume 2026-10-15 (§7): the list-function half works;
-the policy half regressed department members' reads of `batches`. Remedy awaiting the author (§8).**
+the policy half regressed department members' reads of `batches`. Remedy A approved 2026-10-15 (the
+author: "ill go with your recommendation"; §8), built and measured (§9): department batch reads back
+to 2.1–2.4 ms; the list functions keep the short circuit.**
 **Date:** 2026-10-15
 **Source:** the residual in `docs/superpowers/plans/2026-10-14-axis-e-remedies.md` §7. Every
 function and policy named here was read from the live catalogue on 2026-10-15.
@@ -147,6 +149,41 @@ not have shown (Observation 128). The verification at volume in §4 found it, af
 - **C. Two permissive policies**, one for organisation-wide viewers and one for everyone else.
   Postgres combines permissive policies with OR into one expression, so this is expected to plan as
   today. Not recommended without a probe.
+
+## 9. Remedy A, built and measured, 2026-10-15
+
+Built as written (`5c6e60a`, migration `20261015100000_policies_keep_set_index_condition.sql`): the
+three policies back to their R1 form, generated from the live definitions with an edit that had to
+match exactly once in each; the list functions unchanged.
+
+**Tests, red first.** In `visibility-cost.test.ts`, a department member's `select id from
+public.batches limit 50`, planned against a copy of `batches` seeded with 5,000 batches the member
+never had and swapped in under the real name (policies, RLS flags and grant recreated on the copy),
+must use the set test as an index condition and remove no rows by filter. Red before the migration:
+`Seq Scan`, 5,000 removed. The organisation-wide viewer's batch read builds the set once again (its
+assertion back from zero to one). In `invariants.test.ts`, a 25th gate: no policy places an `= ANY`
+set test inside an OR, with a coverage floor of three such policies and a negative control (red
+before the migration, naming all three). Then the structural suite 64/64, the full suite 440/440
+across 37 files (1,561 s), and the cross-tenant probe exit 0.
+
+**The harness again** (`--no-probes`, the database to itself). The first attempt lost its connection
+to the pooler while seeding; it rolled back cleanly (tables restored, no orphan, the database back to
+25 MB once the abort finished) and the second ran in full: 274,880 movements, every control passed
+(C1–C9), 24.5 MB before, 341.9 MB seeded, 24.7 MB after.
+
+| Call | Short circuit (§7) | Remedy A |
+|---|---|---|
+| Department client read of `batches`, 50 rows (V3), Lab | 14.3 ms, 5,690 walked | **2.4 ms, 0 walked**, index-only scan of `batches_org_id_id_key` |
+| The same, quiet department | 18.9 ms, 29,981 walked | **2.1 ms, 0 walked**, the same scan |
+| Organisation-wide list calls (H1–H4, M1–M4, T1–T3) | 0.85–1.62 ms | 0.85–2.38 ms, `visible_location_ids` still not run |
+| Department list calls, Lab and quiet | 1.3–3.0 ms | 1.3–2.5 ms |
+| Organisation-wide client read of `batches` (V3) | 0.65 ms | 26.9 ms, `visible_batch_ids` once: the residual as on 2026-10-14 (27.5 ms) |
+
+Department batch reads are back to their 2026-10-14 figures (2.5 and 2.2 ms), and the list functions
+keep the short circuit's gain for organisation-wide viewers. **What remains** is the residual as it
+stood before this plan: an organisation-wide viewer's read of `batches` (and `serials`) builds an
+array of every batch in the organisation, 27 ms at 30,000 batches and growing with them. It falls on
+the few organisation-wide readers. Option B (§8) is the route if it ever matters.
 
 ---
 

@@ -7,7 +7,132 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-15 09:45 SAST — The short circuit measured: a regression in department batch reads
+## START HERE — 2026-10-15 18:40 SAST — Remedy A built and measured; read-path plan tests approved
+
+Session: "Steward — Part 5: short-circuit measurement, then the pharmacy fit-gap" (Claude Code, Code
+tab, "Steward" sidebar group, not pinned), continuing from its own 09:45 entry below. Not a handoff:
+the running record. Read this entry, then `docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md`
+§9 and `docs/superpowers/plans/2026-10-15-read-path-plan-tests.md`, then the 09:45 entry.
+
+### 1. Where things stand
+
+**The short circuit's regression is fixed and measured.** Remedy A put the three visibility policies
+back to their R1 form and kept the list functions' short circuit: department members' batch reads
+are back to 2.1–2.4 ms with nothing walked, organisation-wide list calls stay at about 1–2 ms, and the
+organisation-wide viewer's batch read is the residual again (26.9 ms at 30,000 batches). **The
+read-path plan tests are approved** (Q1–Q4) and are being built now; Q3 (the `.claude/` test
+exclusion) and Q4 (the harness-before-push rule) are done.
+
+State, verified by commands run at the time of this entry:
+
+- Branch `master`. Local commits not pushed: `c7641a9` (the regression recorded), `5c6e60a` (remedy
+  A), and this entry's docs commit. Origin is at `80e4689` (ask).
+- **Migrations: 80 live and 80 files**, the newest `20261015100000`. Database 24.7 MB after the
+  harness.
+- **Full suite 440/440 across 37 files** (1,561 s) with remedy A applied; structural 64/64 (25 gates
+  in `invariants.test.ts`); `npm run probe` exit 0 (101 slots, 15 tables, 0 findings, planted leaks
+  caught). The suite ran before the `vitest.config.ts` exclusion, with `--exclude "**/.claude/**"` on
+  the command line; `vitest list` now finds the same 37 files and none under `.claude/`.
+- Axis E harness on remedy A: every control C1–C9 passed, 274,880 movements, 24.5 → 341.9 → 24.7 MB.
+- Nothing is running.
+
+### 2. What this stretch did, in order
+
+1. On "ill go with your recommendation": the remedy's tests first. In `visibility-cost.test.ts`, a
+   department member's batch read planned against a seeded `batches` copy (5,000 filler batches,
+   swapped in under the real name with its policy, RLS flags and grant recreated) must use the set
+   test as an index condition and remove nothing by filter: red, `Seq Scan`, 5,000 removed. The
+   organisation-wide viewer's batch read back to one `visible_batch_ids()` run: red. In
+   `invariants.test.ts`, a gate that no policy puts an `= ANY` set test inside an OR: red, naming the
+   three policies.
+2. Migration `20261015100000_policies_keep_set_index_condition.sql`, generated from the live policies
+   with an edit that had to match exactly once in each; applied. The tests green; detail-scoping and
+   has-been-at green (17/17); structural 64/64 after one fix to the gate's own negative control (it
+   needed a `::uuid[]` cast, the project's known `any ((select ...))` trap).
+3. Full suite 440/440, then the probe, then committed `5c6e60a`.
+4. The harness. The first attempt lost its pooler connection while seeding (12:18); it rolled back
+   cleanly, and a read-only check confirmed no leftover copy, no orphan backend and the database back
+   to 25 MB once the abort completed. The second ran in full (results in §9 of the plan).
+5. The author asked whether more unit tests should be planned. The answer, in a plan: the gap is plan
+   shape by kind of reader, not unit tests (§1 of the new plan). Approved Q1–Q4.
+6. Q3 built (`vitest.config.ts` excludes `.claude/**`), Q4 recorded (project record §9). Results into
+   the short-circuit plan §9, the review, the remedies plan, README and this file.
+
+Things that went wrong: the process running this session ended while the full suite ran in the
+background; the suite had already completed (its log was whole), so nothing was lost. The first
+harness attempt's dropped connection (above).
+
+### 3. Decisions, each with its reason
+
+- **Remedy A** (the author, on my recommendation): measured figures for every reader, residual on the
+  few organisation-wide readers.
+- **A gate as well as the plan-shape test** (mine, additive to the approved plan): the test covers
+  `batches`, the gate covers every policy and catches the shape before any data exists; the project's
+  rule is to prefer a structural guard.
+- **"Not unit tests" in the new plan** (mine, accepted by the author's approval): nearly all logic is
+  SQL and every serious defect has been a behaviour of the real Postgres, so a mocked database would
+  miss the class that matters; unit tests become the main layer when the interface is built.
+- **The read-path tests build after the harness results were recorded** (the author's ordering).
+
+### 4. Options considered and rejected
+
+- B and C of the short-circuit plan's §8 (unproven; expected to plan as today).
+- Re-running the harness immediately after the dropped connection without checking residue: the
+  check was cheap and the C8 reading (34.1 MB) needed explaining first.
+
+### 5. Minor details
+
+- The two harness runs used 281,320 and 274,880 movements (the disk guard's scaling varies with the
+  pilot's bytes per row, 907 and 927); comparisons are per call.
+- Organisation-wide `visible_batch_ids()` (V2) read 17.4, 7.0 and 17.2 ms in the three runs today,
+  untouched by any change: the run-to-run variance on the free tier.
+- Another session created `.claude/worktrees/affectionate-wu-037dce` at 10:06 (from `c7641a9`, now a
+  detached HEAD). It is not this session's and was left alone; the vitest exclusion keeps its tests
+  out of this checkout's runs (Observation 136).
+- Scratch (this session's scratchpad, not in the repository): `axe-sc.json`, `axe-fix.json` (the
+  dropped attempt), `axe-fix2.json`, their logs, `compare-axe.cjs`, `gen-policies.cjs`,
+  `live-policies.cjs`, `residue-check.cjs`, `full-suite.log`, `probe.log`.
+
+### 6. The author's words that matter
+
+"ill go with your recommendation"; "keep going"; "did you create any unit tests?"; "Try again";
+"shouldnt we add and plan for more unit tests?"; "Approve Q1-Q4 of the read-path plan tests plan as
+written. Build after the harness results are recorded."
+
+### 7. Open questions and decisions awaiting the author
+
+1. **Push** `c7641a9`, `5c6e60a` and the docs commits (secrets scan first), now or with the read-path
+   tests.
+2. The pharmacy stock list, as before.
+3. Unchanged: the 09:15 entry's §7.3 optional items, the product name, duplicate Observation 82,
+   Observations 121 and 122.
+
+### 8. Next steps, in order
+
+1. Build the read-path plan tests (Q1–Q2): the shared swap helper, the test file, its negative
+   control red, then the file alone, structural, the full suite and the probe, one at a time.
+2. The pharmacy fit-gap when the list arrives.
+
+### 9. Do-not-touch list
+
+As in the 09:45 entry, plus the standing rule in the project record's §9: a performance change is
+measured at volume before it is pushed.
+
+### 10. Files
+
+- `supabase/migrations/20261015100000_policies_keep_set_index_condition.sql` (new).
+- `tests/inventory/visibility-cost.test.ts`, `tests/structural/invariants.test.ts`, `vitest.config.ts`.
+- `docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md` (status, §9),
+  `docs/superpowers/plans/2026-10-15-read-path-plan-tests.md` (new, approved), the review, the
+  remedies plan, `README.md` (80 migrations, 440 tests), this file.
+
+### 11. Memory and docs updated
+
+Memory: `steward-project.md`. Skill observations 135 and 136.
+
+---
+
+## 2026-10-15 09:45 SAST — The short circuit measured: a regression in department batch reads
 
 Session: "Steward — Part 5: short-circuit measurement, then the pharmacy fit-gap" (Claude Code, Code
 tab, "Steward" sidebar group, not pinned), picking up from the 09:15 handoff entry below on the
@@ -2231,13 +2356,14 @@ then, the same day, the low findings fixed (C4, C5, B2, A6) and **axis E measure
 (`docs/superpowers/plans/2026-10-14-axis-e-volume.md` §8), and its remedies R1–R4 built and
 measured (`2026-10-14-axis-e-remedies.md` §7), and on 2026-10-15 the organisation-wide short circuit
 (`2026-10-15-org-wide-short-circuit.md`). **Task 8 is complete.**
-**79 migrations**, **37 test files, 438 tests**, all passing 2026-10-15.
+**80 migrations**, **37 test files, 440 tests**, all passing 2026-10-15.
 
-Remaining in the core plan: axis E's residual (an organisation-wide viewer building the whole
-visible set) was built on 2026-10-15 and measured the same day
-(`docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md` §7): the list functions gained, but
-the policy change made department members' batch reads walk the organisation's batches. Its remedy
-awaits the author (§8 there). **D3 closed, not built** (2026-10-01): measured at 1–5 statements
+Remaining in the core plan: nothing from Task 8. Axis E's residual (an organisation-wide viewer
+building the whole visible set) was short-circuited on 2026-10-15 in the list functions; in the
+policies the short circuit regressed department batch reads and was taken back out the same day
+(`docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md` §7–9). An organisation-wide viewer's
+batch read still builds the set (27 ms at 30,000 batches). Next in testing: the read-path plan tests
+(`2026-10-15-read-path-plan-tests.md`, approved). **D3 closed, not built** (2026-10-01): measured at 1–5 statements
 saved per movement, not worth rewriting the helper signatures — see §8 of
 `docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`. **D6 done**
 (`docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`). **D8 gate and C4 done**
@@ -2260,8 +2386,8 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-15 09:45 (dated entry: the short circuit measured; a regression
-in department batch reads, remedy awaiting the author). Header kept in
+**Handoff updated:** 2026-10-15 18:40 (dated entry: remedy A built and measured; the read-path
+plan tests approved). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -2488,7 +2614,11 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
 34. **Organisation-wide short circuit** — `docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md`.
     The residual: an organisation-wide viewer skips building the visible set. Approved and built
     2026-10-15 (`5520814`); measured the same day (§7: the list functions gained, department batch
-    reads regressed); §8 holds the remedy options, awaiting the author.
+    reads regressed); remedy A (§8–9, `5c6e60a`) took it back out of the policies, measured.
+35. **Read-path plan tests** — `docs/superpowers/plans/2026-10-15-read-path-plan-tests.md`. Plan
+    shape for every visibility-filtered read and every kind of reader, inside the suite; the
+    `.claude/` test exclusion; the harness-before-push rule for performance changes. Approved
+    2026-10-15.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -2551,9 +2681,9 @@ future non-bypassing role.
 - **Foundation Tasks 0–7, inventory core Tasks 1–7, and two complete review-remediation
   rounds, then D2 pagination, D4, D6, the D8 gate, C4, the tracking-mode trigger fix, Task 6
   (transfers), Task 7 (structural gates) and Task 8 (every fix and decision, the low findings,
-  and the axis E measurement and remedies, and the organisation-wide short circuit).** 79
-  migrations applied (live and folder agree, 2026-10-15), 438 tests across 37 files, passing
-  2026-10-15.
+  and the axis E measurement and remedies, and the organisation-wide short circuit with its
+  remedy).** 80 migrations applied (live and folder agree, 2026-10-15), 440 tests across 37 files,
+  passing 2026-10-15.
   The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
@@ -2583,10 +2713,9 @@ if it ever stops firing, `scripts/keepalive.log` stops growing — check that fi
   done; D3 was closed after measurement; D8's ceremony deletion is deferred to a verified
   migration squash after the Pro upgrade. The D2 index-selection measurement followed on
   2026-10-12 and changed nothing; its follow-ups are optional (see its plan, §8.7).
-- **The remedy for the organisation-wide short circuit's regression** (built and measured
-  2026-10-15, `docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md` §7–8: department
-  members' batch reads walk the organisation's batches). (Tasks 6 and 7 done 2026-10-13, Task 8 and
-  its remedies 2026-10-14, the short circuit 2026-10-15.)
+- **The read-path plan tests** (approved 2026-10-15,
+  `docs/superpowers/plans/2026-10-15-read-path-plan-tests.md`). (Tasks 6 and 7 done 2026-10-13,
+  Task 8 and its remedies 2026-10-14, the short circuit and its remedy 2026-10-15.)
 - Task checkboxes in the plan files are still unchecked. Reconcile or ignore — the tests
   passing is the real record.
 - `steward-prod` project (blocked on Pro upgrade).
@@ -2601,7 +2730,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **438 tests across 37 files, roughly 25–30 minutes**:
+**Test suite:** `npm test` → `vitest run`. **440 tests across 37 files, roughly 25–30 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -2688,6 +2817,11 @@ scheduled report delivery by email.
 - **A guard that only ever blocks is an outage.** Test the case that must be permitted as
   carefully as the case that must be refused.
 - **Security fixes ship alone**, in their own migration and commit.
+- **A performance change is measured at volume before it is pushed** (added 2026-10-15, approved
+  with the read-path plan tests). Its test-first step asserts plan shape for every kind of reader it
+  touches, not only the counts it targets; then the axis E harness runs with the database to itself.
+  The organisation-wide short circuit passed every test, was pushed, and only the harness showed it
+  making department batch reads walk the organisation.
 
 ---
 
@@ -2879,9 +3013,9 @@ reasoning behind the remaining items.
 index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
 2026-10-14):
 
-1. **Remedy the short circuit's regression** once the author chooses
-   (`docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md` §8), then **the pharmacy fit-gap**
-   when the author's stock list arrives. A standing in-transit reconciliation function is still worth
+1. **Build the read-path plan tests** (approved;
+   `docs/superpowers/plans/2026-10-15-read-path-plan-tests.md`), then **the pharmacy fit-gap** when
+   the author's stock list arrives. A standing in-transit reconciliation function is still worth
    considering: D1's reproductions showed transfer records can disagree with the ledger while
    `reconcile_holdings` stays clean.
 2. **Optional, each its own plan:** the remaining follow-ups in §8.7 of
