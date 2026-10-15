@@ -281,8 +281,9 @@ effect, clean invariants, and stable replays.
   batch visibility grows with a department's history, and `list_transfers` switches to generic
   plans. Remedies R1–R4 built the same day (`2026-10-14-axis-e-remedies.md` §7): every
   department list call fell from 90–171 ms to 1.0–1.6 ms, the walks to the rows asked for, and
-  batch visibility from 187 ms to 3 ms. Residual: an organisation-wide viewer's batch reads still
-  build an array of every batch (27 ms at 30,000 batches), for the author.
+  batch visibility from 187 ms to 3 ms. The residual, an organisation-wide viewer still building
+  the whole visible set (27 ms for a batch read at 30,000 batches), was built away on 2026-10-15
+  (`20261015090000`, `2026-10-15-org-wide-short-circuit.md`); its measurement at volume is pending.
 - **The plan-shape test for the tracking-mode trigger** (`movements.test.ts`) failed after axis D
   committed 241 movements into one organisation: it had been reading the shared ledger's
   statistics, and a new organisation then tied between two indexes. It now plans against its own
@@ -303,8 +304,8 @@ could manufacture (Task 6's lesson, through a door its fix did not cover), a num
 satisfies "> 0" without being a number, and an idempotency check made before the lock it depends
 on. None was visible to reading the code alone with the tests passing, and two of the four were
 invisible to reconciliation. Every finding named here as open before go-live (A4, C2, C3, A3) was
-fixed or built on 2026-10-14, and so were the low ones and the axis E remedies. Open: the
-organisation-wide viewer's batch reads, which grow with the number of batches.
+fixed or built on 2026-10-14, and so were the low ones and the axis E remedies; the last residual,
+the organisation-wide viewer's visible set, on 2026-10-15. Open: measuring that last change at volume.
 
 ---
 
