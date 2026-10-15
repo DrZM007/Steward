@@ -4,7 +4,7 @@
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
 **Status:** **approved 2026-10-15** as written (the author: "Approve Q1-Q4 ... Build after the
-harness results are recorded").
+harness results are recorded"); **built and verified 2026-10-15** (§7, with five deviations).
 **Date:** 2026-10-15
 **Source:** the author's question "shouldn't we add and plan for more unit tests?", after the
 organisation-wide short circuit passed every test and still regressed department batch reads
@@ -103,6 +103,44 @@ same time.
 - **Q2. Extract the swap into a shared helper** rather than copy it into the test, recommended.
 - **Q3. The `vitest.config.ts` exclusion** (§3), recommended.
 - **Q4. The standing rule** (§3), recommended.
+
+## 7. Built, 2026-10-15
+
+- **Q3** `5d62137`: `vitest.config.ts` excludes `.claude/**`; `vitest list` finds the same 37 files
+  and none under `.claude/`.
+- **Q4** recorded in `HANDOFF.md`'s project record, §9.
+- **Q2** `tests/helpers/volume-fixture.ts`: `swapInSeededCopies` copies each table (LIKE ...
+  INCLUDING ALL), hands the copies to the caller to seed, analyses them, swaps them in, and rebuilds
+  from the catalogue every view reading a swapped table (and asserts each now reads the copy), the
+  RLS flags, the policies and the client SELECT grants. The earlier batches plan test in
+  `visibility-cost.test.ts` now uses it too.
+- **Q1** `tests/inventory/read-path-plans.test.ts`: one fixture per file (an organisation of 50
+  departments, 15,000 ledger rows plus 5,000 of another tenant, 5,000 batches, 3,000 transfers,
+  2,000 serials, snapshots per holding), 18 reads for each of the organisation-wide, site, busy and
+  quiet readers, the no-keys member, and the negative control. 6 tests, about 135 s alone.
+- **Verified**: the file 6/6; the full suite 446/446 across 38 files (1,794 s, discovered without any
+  command-line exclusion, none under `.claude/`); the cross-tenant probe exit 0. Every read passes
+  today, for every reader, including `list_stock_movements_by_seq`, which the harness never measured.
+
+**Deviations, each with its reason.**
+
+1. **Nine tables, not eight**: `transfer_discrepancies` is swapped and seeded too, because
+   `list_transfer_discrepancies` reads it and a plan over the shared table's few rows says nothing.
+2. **The walk assertion applies to the quiet reader only.** A busy department's page legitimately
+   walks about page / share rows (the harness's Lab walked 290–1,450 rows per page at 207,840), which
+   at this fixture's size can exceed a tenth of the organisation and does not grow with it. The
+   quiet department's rows are fewer than a page, so any walk it makes beyond them is the
+   organisation's: the signature of every volume defect so far. Every reader is still checked for
+   correct rows, for a captured plan, and, on client reads, for the set test as an index condition.
+3. **Client reads are unordered and compared as a subset** of the visible rows (a page of them), as
+   a client's read would be, so an ORDER BY cannot steer the plan the test is checking.
+4. **A trap found on the first run, and fixed**: auto_explain logs a parameterised statement only
+   when its unnamed portal is dropped, at the start of the next statement. The owner's oracle query
+   therefore logged its own plan into the next read's capture, and its walk was reported against the
+   client's read. Each read now drops the portal with a simple `select 1` before it starts capturing.
+5. The negative control asserts both checks fire on the client's own statement (the walk of the
+   organisation's batches and the set test no longer an index condition), not only that something
+   failed.
 
 ---
 

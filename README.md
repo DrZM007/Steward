@@ -56,7 +56,7 @@ inventory core's items, batches, serials, units of measure, holdings, movement l
 selection, keyset pagination, and transfers (dispatch and receipt through a system in-transit
 location), with structural gates that each prove they can fail, and an adversarial review of the
 core whose findings are all fixed, including what a volume measurement found in the read paths.
-There are 80 migrations and 440 tests. The collaboration stage (requests, approvals,
+There are 80 migrations and 446 tests. The collaboration stage (requests, approvals,
 notifications) and the interface are still to come.
 A starter brand identity is in `brand/`.
 

@@ -7,7 +7,97 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-15 18:40 SAST — Remedy A built and measured; read-path plan tests approved
+## START HERE — 2026-10-15 19:25 SAST — The read-path plan tests built and verified
+
+Session: "Steward — Part 5: short-circuit measurement, then the pharmacy fit-gap", continuing from its
+own 18:40 entry below. Not a handoff: the running record. Read this entry, then
+`docs/superpowers/plans/2026-10-15-read-path-plan-tests.md` §7, then the 18:40 entry.
+
+### 1. Where things stand
+
+**The read-path plan tests are built and green** (Q1–Q4 of the plan, all approved and done). Every
+visibility-filtered read now has its plan checked inside the suite, for the organisation-wide,
+site, busy and quiet readers and a member with no keys, against a seeded organisation swapped in
+under the real table names; a negative control proves the checks catch the short circuit's OR. Every
+read passes today, `list_stock_movements_by_seq` included (never measured by the harness). The
+pharmacy fit-gap still waits for the stock list.
+
+State, verified by commands run at the time of this entry:
+
+- Branch `master`. Local, not pushed: `c7641a9`, `5c6e60a`, `5d62137`, `c87a52e`, and this stretch's
+  test and docs commits. Origin is at `80e4689` (ask).
+- **80 migrations** live and in the folder (no SQL changed in this stretch).
+- **Full suite 446/446 across 38 files** (1,794 s), discovered with no command-line exclusion and
+  nothing under `.claude/`; `npm run probe` exit 0 (101 slots, 15 tables, 0 findings, planted leaks
+  caught). The new file alone: 6/6, about 135 s.
+- Nothing is running.
+
+### 2. What this stretch did
+
+1. `tests/helpers/volume-fixture.ts` (Q2): the copy-and-swap, with the views, RLS flags, policies and
+   client grants rebuilt from the catalogue and each view asserted to read the copies.
+2. `tests/inventory/read-path-plans.test.ts` (Q1): 18 reads × 4 readers, the no-keys member, the
+   negative control. The first run failed on a typing slip (an unused `$1`), then reported a walk that
+   was the owner's oracle query, logged late (Observation 138); fixed by dropping the open portal
+   before each capture. Then green; the negative control tightened to assert both checks fire on the
+   client's own statement.
+3. The earlier batches plan test in `visibility-cost.test.ts` moved onto the helper.
+4. Full suite, probe, the plan's §7, README (446 tests), this file.
+
+### 3. Decisions, each with its reason
+
+Five deviations from the plan's wording, each recorded with its reason in its §7: a ninth swapped
+table (`transfer_discrepancies`); the walk assertion on the quiet reader only (a busy page walks about
+page / share rows, bounded but above a tenth at this size); client reads unordered and compared as a
+subset; the portal flush; the stricter negative control.
+
+### 4. Options considered and rejected
+
+- A timing threshold in the test (the free tier's run-to-run variance is more than twofold).
+- Porting the harness onto the shared helper now (optional, separate; the plan says so).
+
+### 5. Minor details
+
+- Fixture: 50 departments; 15,000 ledger rows plus 5,000 of a synthetic second tenant; 5,000 batches
+  (none expired, so FEFO always has stock); 3,000 transfers (one in 33 open); a discrepancy on every
+  second transfer; 2,000 serials; a snapshot per holding.
+- The suite now takes about 30 minutes (1,794 s), up from about 26.
+
+### 6. The author's words that matter
+
+"Approve Q1-Q4 of the read-path plan tests plan as written. Build after the harness results are
+recorded."
+
+### 7. Open questions and decisions awaiting the author
+
+1. **Push** everything from `c7641a9` (secrets scan with a positive control first).
+2. The pharmacy stock list, as before.
+3. Unchanged: the 09:15 entry's §7.3 optional items, the product name, duplicate Observation 82,
+   Observations 121 and 122.
+
+### 8. Next steps, in order
+
+1. The push, on the author's word.
+2. The pharmacy fit-gap when the list arrives.
+
+### 9. Do-not-touch list
+
+As in the 18:40 entry, plus: in a test that captures plans through notices, drop the open portal
+before capturing and attribute each plan by its query text (Observation 138).
+
+### 10. Files
+
+- `tests/helpers/volume-fixture.ts` (new), `tests/inventory/read-path-plans.test.ts` (new),
+  `tests/inventory/visibility-cost.test.ts`.
+- `docs/superpowers/plans/2026-10-15-read-path-plan-tests.md` (status, §7), `README.md`, this file.
+
+### 11. Memory and docs updated
+
+Memory: `steward-project.md`. Skill observation 138.
+
+---
+
+## 2026-10-15 18:40 SAST — Remedy A built and measured; read-path plan tests approved
 
 Session: "Steward — Part 5: short-circuit measurement, then the pharmacy fit-gap" (Claude Code, Code
 tab, "Steward" sidebar group, not pinned), continuing from its own 09:45 entry below. Not a handoff:
@@ -2356,14 +2446,15 @@ then, the same day, the low findings fixed (C4, C5, B2, A6) and **axis E measure
 (`docs/superpowers/plans/2026-10-14-axis-e-volume.md` §8), and its remedies R1–R4 built and
 measured (`2026-10-14-axis-e-remedies.md` §7), and on 2026-10-15 the organisation-wide short circuit
 (`2026-10-15-org-wide-short-circuit.md`). **Task 8 is complete.**
-**80 migrations**, **37 test files, 440 tests**, all passing 2026-10-15.
+**80 migrations**, **38 test files, 446 tests**, all passing 2026-10-15.
 
 Remaining in the core plan: nothing from Task 8. Axis E's residual (an organisation-wide viewer
 building the whole visible set) was short-circuited on 2026-10-15 in the list functions; in the
 policies the short circuit regressed department batch reads and was taken back out the same day
 (`docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md` §7–9). An organisation-wide viewer's
-batch read still builds the set (27 ms at 30,000 batches). Next in testing: the read-path plan tests
-(`2026-10-15-read-path-plan-tests.md`, approved). **D3 closed, not built** (2026-10-01): measured at 1–5 statements
+batch read still builds the set (27 ms at 30,000 batches). The read-path plan tests
+(`2026-10-15-read-path-plan-tests.md`) now check every visibility-filtered read's plan for every kind
+of reader inside the suite. **D3 closed, not built** (2026-10-01): measured at 1–5 statements
 saved per movement, not worth rewriting the helper signatures — see §8 of
 `docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`. **D6 done**
 (`docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`). **D8 gate and C4 done**
@@ -2386,8 +2477,7 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-15 18:40 (dated entry: remedy A built and measured; the read-path
-plan tests approved). Header kept in
+**Handoff updated:** 2026-10-15 19:25 (dated entry: the read-path plan tests built and verified). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -2682,7 +2772,7 @@ future non-bypassing role.
   rounds, then D2 pagination, D4, D6, the D8 gate, C4, the tracking-mode trigger fix, Task 6
   (transfers), Task 7 (structural gates) and Task 8 (every fix and decision, the low findings,
   and the axis E measurement and remedies, and the organisation-wide short circuit with its
-  remedy).** 80 migrations applied (live and folder agree, 2026-10-15), 440 tests across 37 files,
+  remedy, and the read-path plan tests).** 80 migrations applied (live and folder agree, 2026-10-15), 446 tests across 38 files,
   passing 2026-10-15.
   The migration
   count was verified against the live
@@ -2713,9 +2803,8 @@ if it ever stops firing, `scripts/keepalive.log` stops growing — check that fi
   done; D3 was closed after measurement; D8's ceremony deletion is deferred to a verified
   migration squash after the Pro upgrade. The D2 index-selection measurement followed on
   2026-10-12 and changed nothing; its follow-ups are optional (see its plan, §8.7).
-- **The read-path plan tests** (approved 2026-10-15,
-  `docs/superpowers/plans/2026-10-15-read-path-plan-tests.md`). (Tasks 6 and 7 done 2026-10-13,
-  Task 8 and its remedies 2026-10-14, the short circuit and its remedy 2026-10-15.)
+- Nothing from Task 8 or the read-path plan tests. (Tasks 6 and 7 done 2026-10-13, Task 8 and its
+  remedies 2026-10-14, the short circuit, its remedy and the read-path plan tests 2026-10-15.)
 - Task checkboxes in the plan files are still unchecked. Reconcile or ignore — the tests
   passing is the real record.
 - `steward-prod` project (blocked on Pro upgrade).
@@ -2730,7 +2819,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **440 tests across 37 files, roughly 25–30 minutes**:
+**Test suite:** `npm test` → `vitest run`. **446 tests across 38 files, roughly 30 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -3013,9 +3102,7 @@ reasoning behind the remaining items.
 index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
 2026-10-14):
 
-1. **Build the read-path plan tests** (approved;
-   `docs/superpowers/plans/2026-10-15-read-path-plan-tests.md`), then **the pharmacy fit-gap** when
-   the author's stock list arrives. A standing in-transit reconciliation function is still worth
+1. **The pharmacy fit-gap** when the author's stock list arrives. A standing in-transit reconciliation function is still worth
    considering: D1's reproductions showed transfer records can disagree with the ledger while
    `reconcile_holdings` stays clean.
 2. **Optional, each its own plan:** the remaining follow-ups in §8.7 of
