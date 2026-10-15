@@ -155,13 +155,16 @@ describe('visibility costs a bounded number of helper calls', () => {
     });
   });
 
-  it('never builds the visible set for an organisation-wide viewer, who sees everything anyway', async () => {
-    // The organisation-wide short circuit (2026-10-15). After R1-R4 an
-    // organisation-wide viewer still had the batches policy build an array of
-    // every batch in the organisation (27 ms for a 50-row read at 30,000
-    // batches) and each list function an array of every location, only to test
-    // every row against it. Asking "organisation-wide?" first makes both
-    // unnecessary. A department member still builds its set once.
+  it('never builds the visible set in a list function for an organisation-wide viewer', async () => {
+    // The organisation-wide short circuit (2026-10-15). After R1-R4 each list
+    // function built an array of every location for an organisation-wide
+    // viewer, only to test every row against it; asking "organisation-wide?"
+    // first makes that unnecessary. A department member still builds its set
+    // once. The short circuit was also put into the batches, serials and
+    // snapshots policies, and measured at volume it made a department member's
+    // batch read walk the organisation's batches (the next test), so the
+    // policies were put back: an organisation-wide viewer's read of batches
+    // builds the set again, once.
     await withRollback(async (client) => {
       await client.query(`set local track_functions = 'all'`);
       const w = await seedWorld(client);
@@ -190,10 +193,11 @@ describe('visibility costs a bounded number of helper calls', () => {
       const holdings = `select count(*)::int as n from public.list_stock_holdings(null, null, null, 50)`;
       const atDept = `select count(*)::int as n from public.list_stock_holdings(null, $1::uuid, null, 50)`;
 
-      // The organisation-wide viewer: every batch, and no visible set built.
+      // The organisation-wide viewer: every batch, its set built once by the
+      // policy; no location set built by a list function.
       const wideBatches = await read(w.orgWide, batches);
       expect(wideBatches.n).toBe(5);
-      expect(wideBatches.calls.visible_batch_ids).toBe(0);
+      expect(wideBatches.calls.visible_batch_ids).toBe(1);
       const wideList = await read(w.orgWide, holdings);
       expect(wideList.calls.visible_location_ids).toBe(0);
       // A named location of the organisation is still accepted, and one that
@@ -214,6 +218,102 @@ describe('visibility costs a bounded number of helper calls', () => {
       expect(scopedBatches.n).toBe(2);
       expect(scopedBatches.calls.visible_batch_ids).toBe(1);
       expect((await read(w.scoped, holdings)).calls.visible_location_ids).toBe(1);
+    });
+  });
+
+  it('reads a department member\'s batches through the index, however many the organisation holds', async () => {
+    // Measured 2026-10-15 (docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md
+    // §7): with the policy as org_id = ... and (detail_org_wide() or id = any
+    // (visible_batch_ids())), the set test inside the OR could not be an index
+    // condition, so a quiet department's 50-row read walked all 29,981 of the
+    // organisation's other batches to return its 19. Counting helper calls
+    // could not see it. This test reads the plan, against its own copy of
+    // batches in which the organisation holds FILLER batches the member has
+    // never had, analysed and swapped in under the real name inside the
+    // rolled-back transaction (the method of the tracking-mode test in
+    // movements.test.ts). A rename leaves the policies, RLS flags and grant on
+    // the original table, so they are recreated on the copy from the catalogue.
+    type PlanNode = {
+      'Node Type': string;
+      'Relation Name'?: string;
+      'Index Cond'?: string;
+      'Rows Removed by Filter'?: number;
+      'Actual Rows'?: number;
+      Plans?: PlanNode[];
+    };
+    const FILLER = 5000;
+    await withRollback(async (client) => {
+      const w = await seedWorld(client);
+      const { rows: org } = await client.query(
+        `select org_id, (select id from public.items i where i.org_id = l.org_id limit 1) as item
+           from public.locations l where l.id = $1`, [w.firstDept]);
+      const [orgId, itemId] = [org[0].org_id, org[0].item];
+      // Two batches received into the member's department through the ledger,
+      // so the ledger trigger records where they have been.
+      await client.query(
+        `with b as (
+           insert into public.batches (org_id, item_id, lot_number, expiry_date)
+           select $1, $2, 'L-' || n, current_date + n from generate_series(1, 2) n
+           returning id)
+         insert into public.stock_movements
+           (org_id, item_id, batch_id, to_location_id, quantity, movement_type, reason_code, client_generated_id)
+         select $1, $2, b.id, $3, 1, 'receipt', 'purchase', gen_random_uuid() from b`,
+        [orgId, itemId, w.firstDept]);
+
+      const { rows: policies } = await client.query(
+        `select policyname, cmd, roles::text[] as roles, qual, with_check, permissive
+           from pg_policies where schemaname = 'public' and tablename = 'batches' order by policyname`);
+      expect(policies.length).toBeGreaterThanOrEqual(1);
+      await client.query(`create table public.batches_vc (like public.batches including all)`);
+      await client.query(`insert into public.batches_vc select * from public.batches where org_id = $1`, [orgId]);
+      await client.query(
+        `insert into public.batches_vc (org_id, item_id, lot_number, expiry_date)
+         select $1, $2, 'F-' || n, current_date + (n % 700) from generate_series(1, ${FILLER}) n`,
+        [orgId, itemId]);
+      await client.query(`analyze public.batches_vc`);
+      await client.query(`alter table public.batches rename to batches_vc_real`);
+      await client.query(`alter table public.batches_vc rename to batches`);
+      await client.query(`alter table public.batches enable row level security`);
+      await client.query(`alter table public.batches force row level security`);
+      for (const p of policies) {
+        const to = (p.roles as string[]).map((r) => (r === 'public' ? 'public' : `"${r}"`)).join(', ');
+        await client.query(
+          `create policy ${p.policyname} on public.batches as ${p.permissive.toLowerCase()}` +
+          ` for ${p.cmd.toLowerCase()} to ${to}` +
+          `${p.qual ? ` using (${p.qual})` : ''}${p.with_check ? ` with check (${p.with_check})` : ''}`);
+      }
+      await client.query(`grant select on public.batches to authenticated`);
+
+      // The organisation-wide viewer sees every batch of the copy: the swap
+      // carried the policy.
+      const wide = await asUser(client, w.orgWide, async () =>
+        (await client.query(`select count(*)::int as n from public.batches`)).rows[0].n);
+      expect(wide).toBe(FILLER + 2);
+
+      const plan = await asUser(client, w.scoped, async () =>
+        (await client.query(`explain (analyze, format json) select id from public.batches limit 50`))
+          .rows[0]['QUERY PLAN'][0].Plan as PlanNode);
+      // Each scan of batches, with the index conditions of the nodes beneath it
+      // (a bitmap heap scan carries its index condition on its child).
+      const scans: Array<{ node: PlanNode; conds: string[] }> = [];
+      const conds = (n: PlanNode): string[] =>
+        [n['Index Cond'] ?? '', ...(n.Plans ?? []).flatMap(conds)].filter(Boolean);
+      const walk = (n: PlanNode) => {
+        if (n['Relation Name'] === 'batches') scans.push({ node: n, conds: conds(n) });
+        (n.Plans ?? []).forEach(walk);
+      };
+      walk(plan);
+      // Positive control: the read reached the copy and returned the member's
+      // two batches, so the assertions below are about a real scan.
+      expect(scans.length).toBeGreaterThanOrEqual(1);
+      expect(scans.reduce((s, x) => s + (x.node['Actual Rows'] ?? 0), 0)).toBe(2);
+      // The set test is an index condition, and nothing is read only to be
+      // discarded.
+      const summary = scans.map(({ node, conds: c }) =>
+        `${node['Node Type']} cond=${c.join(' & ') || '-'} removed=${node['Rows Removed by Filter'] ?? 0}`);
+      expect(`${scans.some((x) => x.conds.some((c) => /= ANY/.test(c)))}: ${summary}`)
+        .toBe(`true: ${summary}`);
+      expect(scans.map((x) => x.node['Rows Removed by Filter'] ?? 0)).toEqual(scans.map(() => 0));
     });
   });
 });

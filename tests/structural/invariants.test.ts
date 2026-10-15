@@ -1473,6 +1473,43 @@ describe('structural invariants', () => {
     });
   });
 
+  it('keeps every set test in a policy out of an OR, where it cannot be an index condition', async () => {
+    // The organisation-wide short circuit (2026-10-15) wrote three policies as
+    // org_id = ... and (detail_org_wide() or id = any (visible_batch_ids())).
+    // Inside the OR the set test cannot be an index condition, and at volume a
+    // department member's 50-row read of batches walked all 29,981 of the
+    // organisation's other batches
+    // (docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md §7). The gate
+    // is coarse on purpose: a policy holding both an OR and an = ANY set test
+    // fails it. One that needs both must first show on a seeded copy that its
+    // set test is still an index condition (as visibility-cost.test.ts does for
+    // batches), and then be named here. One function serves the gate, its
+    // coverage floor and its negative control.
+    await withRollback(async (client) => {
+      const check = async () => {
+        const { rows } = await client.query(`
+          select tablename || '.' || policyname as policy,
+                 coalesce(qual, '') || ' ' || coalesce(with_check, '') as text
+          from pg_policies where schemaname in ('public','steward_private')
+          order by 1`);
+        const sets = (rows as Array<{ policy: string; text: string }>).filter((r) => /= ANY\b/.test(r.text));
+        return { sets: sets.length, inOr: sets.filter((r) => /\bOR\b/.test(r.text)).map((r) => r.policy) };
+      };
+      const { sets, inOr } = await check();
+      expect(sets).toBeGreaterThanOrEqual(3); // batches, serials, stock_ledger_snapshots on 2026-10-15
+      expect(inOr).toEqual([]);
+
+      // Negative control: the short circuit's shape on a probe table.
+      await client.query(`create table public.t8_or_probe (org_id uuid not null, id uuid not null)`);
+      await client.query(`
+        create policy t8_or_probe_select on public.t8_or_probe for select
+        using (org_id = (select steward_private.current_org_id())
+               and ((select steward_private.detail_org_wide())
+                    or id = any ((select steward_private.visible_batch_ids())::uuid[])))`);
+      expect((await check()).inOr).toEqual(['t8_or_probe.t8_or_probe_select']);
+    });
+  });
+
   it('plans every list function per call, never generically', async () => {
     // Axis E remedy R3. The list functions filter with catch-alls such as
     // ($1 is null or status = $1). Under a generic plan none of them can be an
