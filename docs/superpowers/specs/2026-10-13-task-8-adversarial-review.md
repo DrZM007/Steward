@@ -43,7 +43,8 @@ the author on 2026-10-14 and built the same day:
 
 **Open: nothing from axes A–D and F** (C4, C5, B2 and A6 fixed 2026-10-14, plan
 `docs/superpowers/plans/2026-10-14-low-findings.md`). Axis E's remedies R1–R4 are built
-(`20261014120000`–`123000`); one residual, below.
+(`20261014120000`–`123000`); the residual's short circuit (2026-10-15) regressed department batch
+reads, below.
 
 ---
 
@@ -283,7 +284,11 @@ effect, clean invariants, and stable replays.
   department list call fell from 90–171 ms to 1.0–1.6 ms, the walks to the rows asked for, and
   batch visibility from 187 ms to 3 ms. The residual, an organisation-wide viewer still building
   the whole visible set (27 ms for a batch read at 30,000 batches), was built away on 2026-10-15
-  (`20261015090000`, `2026-10-15-org-wide-short-circuit.md`); its measurement at volume is pending.
+  (`20261015090000`, `2026-10-15-org-wide-short-circuit.md`). Measured the same day (that plan's
+  §7): organisation-wide list calls fell from 5–17 ms to about 1 ms and the batch read to 0.65 ms,
+  but the policy's new OR turned a department member's batch read from an index condition into a
+  walk of the organisation's batches (quiet department 2.2 ms to 18.9 ms, 29,981 rows walked). The
+  remedy awaits the author (that plan's §8).
 - **The plan-shape test for the tracking-mode trigger** (`movements.test.ts`) failed after axis D
   committed 241 movements into one organisation: it had been reading the shared ledger's
   statistics, and a new organisation then tied between two indexes. It now plans against its own
@@ -305,7 +310,8 @@ satisfies "> 0" without being a number, and an idempotency check made before the
 on. None was visible to reading the code alone with the tests passing, and two of the four were
 invisible to reconciliation. Every finding named here as open before go-live (A4, C2, C3, A3) was
 fixed or built on 2026-10-14, and so were the low ones and the axis E remedies; the last residual,
-the organisation-wide viewer's visible set, on 2026-10-15. Open: measuring that last change at volume.
+the organisation-wide viewer's visible set, on 2026-10-15. Open: that last change, measured at
+volume the same day, regressed department members' batch reads; its remedy awaits the author.
 
 ---
 

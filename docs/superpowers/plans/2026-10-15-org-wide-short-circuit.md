@@ -3,7 +3,9 @@
 **Created by Dr Ziyaad Moolla.** Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
-**Status:** **approved 2026-10-15** as written (the author's "keep going" on the plan).
+**Status:** **approved 2026-10-15** as written (the author's "keep going" on the plan); built
+(`5520814`, `20261015090000`). **Measured at volume 2026-10-15 (§7): the list-function half works;
+the policy half regressed department members' reads of `batches`. Remedy awaiting the author (§8).**
 **Date:** 2026-10-15
 **Source:** the residual in `docs/superpowers/plans/2026-10-14-axis-e-remedies.md` §7. Every
 function and policy named here was read from the live catalogue on 2026-10-15.
@@ -82,6 +84,69 @@ the existing foreign-versus-absent tests cover.
 ## 6. Decision for the author
 
 - **Q1. Approve as written.**
+
+## 7. Results at volume, 2026-10-15
+
+The axis E harness again, the database to itself, `--no-probes`. The disk guard scaled 400,000 to
+281,320 movements (210,990 in the measured organisation), against 277,120 (207,840) in the remedies
+plan's §7 run, which is the comparison. Every control passed (C1–C9); the database was 24.2 MB
+before, 342.8 MB seeded and 24.2 MB after. Server time is the median of three runs.
+
+| Call | After R1–R4 (2026-10-14) | After the short circuit |
+|---|---|---|
+| Organisation-wide list calls (H1–H4, M1–M4, T1–T3) | 5.3–17.0 ms; `visible_location_ids` once each | **0.85–1.62 ms**; `visible_location_ids` not run |
+| Organisation-wide client read of `batches`, 50 rows (V3) | 27.5 ms; `visible_batch_ids` once | **0.65 ms**; `visible_batch_ids` not run |
+| Department list calls, Lab and quiet | 1.0–1.6 ms; `detail_org_wide` once | 1.3–3.0 ms; `detail_org_wide` twice; main statements unchanged |
+| **Department client read of `batches`, 50 rows (V3), Lab** | 2.5 ms, 0 rows walked | **14.3 ms, 5,690 walked** |
+| **The same, quiet department** | 2.2 ms, 0 walked | **18.9 ms, 29,981 walked** |
+| Not touched by this change: organisation-wide `visible_batch_ids()` (V2); reconcile one location (R1) | 17.4 ms; 19.9 ms | 7.0 ms; 9.6 ms |
+
+**The organisation-wide half works as planned.** Every list call and the batch read stopped building
+the visible set; the helper counts show it, and the times fell to a department member's.
+
+**The policy half regressed department members' batch reads.** V3 is `select id from public.batches
+limit 50`. Before, the policy's `id = ANY (visible_batch_ids())` was an index condition: an index-only
+scan of `batches_org_id_id_key` on `(org_id, id)`, nothing walked. Inside `(detail_org_wide() OR id =
+ANY (...))` it cannot be one, so the planner scans the organisation's batches (`batches_expiry_idx`)
+and tests every row against the array. The Lab member stopped after 5,690 rows, once 50 had matched;
+the quiet member, with 19 visible batches, walked all 29,981 others. The cost follows the
+organisation's batch count, not the member's: at about 0.6 µs a row, an organisation with a few
+hundred thousand batches (the 10M target) would cost roughly 200 ms on every department member's
+batch read, and a read without a limit walks the whole organisation every time (extrapolations).
+The 27 ms the change removed from organisation-wide viewers, a handful of administrators, now falls,
+growing, on department members, who are most readers. `serials_select` has the same shape (serials
+were not seeded); `stock_ledger_snapshots_select` the same over locations (no rows yet).
+
+**Department list calls** now run `detail_org_wide()` twice (the function's own read for `v_all`,
+then again inside `visible_location_ids()`), the cost §5 named, and rose 0.2–1.7 ms. Calls this
+change did not touch moved further between the two runs (V2 and R1 above), so one run cannot
+separate that rise from variance.
+
+**Why the tests did not catch it.** `visibility-cost.test.ts` counts helper executions, and those
+were right. No test asserted a department reader's plan, and on the near-empty shared table it would
+not have shown (Observation 128). The verification at volume in §4 found it, after the push.
+
+## 8. The regression: options for the author
+
+- **A. Put the three policies back to their R1 form and keep the list-function half**
+  (recommended). Department batch reads return to about 2–3 ms with `id = ANY` an index condition
+  again. The organisation-wide viewer's batch read returns to building the whole array (27 ms at
+  30,000 batches, growing with batches): the residual as it stood on 2026-10-14, on the few readers
+  rather than the many. The list functions keep their gain, since there `v_all` is a variable that
+  R3's custom plans fold to a constant. Test first: a department member's `select id from
+  public.batches limit 50`, planned against a seeded `batches` copy swapped in inside the rolled-back
+  transaction (the tracking-mode test's method), must remove no rows by filter; red today. The
+  short-circuit test's batches assertion (zero `visible_batch_ids()` runs for the organisation-wide
+  viewer) goes back to one. Then the structural suite, the full suite, the probe and the harness.
+- **B. Rewrite the policies so both arms can be index conditions**, for example `org_id = (select
+  case when detail_org_wide() then current_org_id() end) or id = any ((select case when
+  detail_org_wide() then '{}' else visible_batch_ids() end))`, hoping for a BitmapOr of two index
+  scans. Unproven: whether the planner chooses it, with initplan values it cannot see at plan time,
+  is what only a seeded copy shows. Its own plan with a harness probe first, worth it only if the
+  organisation-wide residual matters before the 10M target.
+- **C. Two permissive policies**, one for organisation-wide viewers and one for everyone else.
+  Postgres combines permissive policies with OR into one expression, so this is expected to plan as
+  today. Not recommended without a probe.
 
 ---
 

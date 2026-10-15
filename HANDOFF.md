@@ -7,7 +7,132 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-15 09:15 SAST — Organisation-wide short circuit built; handoff to Part 5
+## START HERE — 2026-10-15 09:45 SAST — The short circuit measured: a regression in department batch reads
+
+Session: "Steward — Part 5: short-circuit measurement, then the pharmacy fit-gap" (Claude Code, Code
+tab, "Steward" sidebar group, not pinned), picking up from the 09:15 handoff entry below on the
+author's "go". Not a handoff: the running record. Read this entry, then
+`docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md` §7–8, then the 09:15 entry.
+
+### 1. Where things stand
+
+The organisation-wide short circuit has been measured at volume. **The list-function half works**:
+an organisation-wide viewer's list calls fell from 5–17 ms to 0.85–1.62 ms and its batch read from
+27.5 ms to 0.65 ms, with the visible-set helpers no longer run. **The policy half regressed department
+members' reads of `batches`**: the OR it added turned `id = ANY (visible_batch_ids())` from an index
+condition into a filter, so a quiet department's 50-row read walked 29,981 batches (2.2 ms to 18.9 ms)
+and the Lab's 5,690 (2.5 ms to 14.3 ms). The cost follows the organisation's batch count. Remedy
+options are in the plan's §8; A (put the three policies back, keep the list functions) is
+recommended. Nothing has been changed in SQL. The pharmacy fit-gap still waits for the stock list.
+
+State, verified by commands run at the time of this entry:
+
+- Readiness check (read-only), all matching the 09:15 entry: branch `master`, clean, HEAD `80e4689`
+  equal to `origin/master`; **79 migrations live and 79 files**, newest `20261015090000`; database
+  24 MB; `npx vitest run tests/structural` 63/63 across 5 files (24 gates in `invariants.test.ts`); 37
+  test files.
+- Axis E harness (`--no-probes`, nothing else using the database): every control passed (C1–C9);
+  24.2 MB before, 342.8 MB seeded, 24.2 MB after.
+- This entry's docs commit is **local**; origin is at `80e4689` (ask). The regression is already on
+  origin with `5520814`; it touches the development database only.
+- No SQL or test changed in this stretch, so no suite or probe was run. Nothing is running.
+
+### 2. What this session did, in order
+
+1. Readiness check (above). The session was already in the Steward group; it was renamed to its
+   Part 5 title.
+2. On "go": read the harness's controls for anything the short circuit would trip (none: C4 recreates
+   the live policy text on the copy, so the run measured the new policies), confirmed no other active
+   backend, then ran `node scripts/measure-scoped-reads.cjs 400000 <scratch>/axe-sc.json --no-probes`.
+3. Compared call by call with the 2026-10-14 run (`axe-after.json`, copied from the Part 4 session's
+   scratchpad) using a scratch comparison script; read the V3 plans of both runs to find the cause.
+4. Wrote §7 (results) and §8 (options) into the short-circuit plan; brought the review, the remedies
+   plan's residual line and this file's project record into line; this entry; the docs commit.
+
+Nothing failed.
+
+### 3. Decisions, each with its reason
+
+- **Recorded the regression instead of fixing it in the same stretch** (mine): any fix changes SQL,
+  and the standing rule is a plan the author approves first; §8 is that plan.
+- **A recommended over B** (mine): A returns every reader to numbers already measured on 2026-10-14
+  and leaves the residual on the few organisation-wide viewers; B's BitmapOr is unproven and only a
+  seeded copy can show whether the planner picks it with initplan values it cannot see at plan time.
+- **The 0.2–1.7 ms rise in department list calls left unattributed** (mine): calls the change did not
+  touch moved more between the two runs (organisation-wide V2 17.4 to 7.0 ms, R1 19.9 to 9.6 ms), so
+  one run cannot separate a second `detail_org_wide()` execution from variance.
+- **Not pushed** (standing rule): push on the author's word, after the secrets scan.
+
+### 4. Options considered and rejected
+
+- Fixing in this stretch without the author's choice (above).
+- C, two permissive policies: Postgres ORs permissive policies into one expression, so it is expected
+  to plan as today; kept in §8 only as "not without a probe".
+
+### 5. Minor details
+
+- The harness's pilot measured 907 bytes a ledger row and projected a 629.6 MB peak at 400,000, so the
+  disk guard scaled the run to 281,320 (210,990 in the measured organisation); the Lab's share was
+  0.0491 against a tolerance of 0.008. `reconcile_holdings_full` read 3,619 ms (3,899 ms on 2026-10-14).
+- V3 is `select id from public.batches limit 50`, with no ORDER BY. Before the change its plan was an
+  index-only scan of `batches_org_id_id_key` with nothing walked; after it, an index scan of
+  `batches_expiry_idx` with every row filtered against the array. The Lab stopped once 50 had matched;
+  the quiet member (19 visible) read the whole organisation.
+- The slowest call in the run was the quiet member's V3 (18.93 ms), and C6 confirmed its plan was
+  captured.
+- `serials_select` has the same policy shape (serials are not seeded by the harness);
+  `stock_ledger_snapshots_select` the same over locations (no rows yet). The remedy treats all three
+  alike.
+- Department list calls now run `detail_org_wide()` twice: once for `v_all`, once inside
+  `visible_location_ids()`. Their main statements are unchanged.
+- Scratch, not in the repository (this session's scratchpad): `axe-sc.json`, `axe-sc.log`,
+  `compare-axe.cjs`, `readiness-db.cjs`, and copies of Part 4's `axe-after.json` and
+  `summarise-axe.cjs`.
+
+### 6. The author's words that matter
+
+"go".
+
+### 7. Open questions and decisions awaiting the author
+
+1. **The regression's remedy** (`2026-10-15-org-wide-short-circuit.md` §8): A (recommended), B or C.
+2. **Push** this entry's docs commit (secrets scan first), or hold it for the fix.
+3. The pharmacy stock list, as before.
+4. Unchanged from the 09:15 entry: its §7.3 optional items, the product name, duplicate Observation 82,
+   Observations 121 and 122.
+
+### 8. Next steps, in order
+
+1. The author's choice. For A: the failing test first (a department member's batch read planned
+   against a seeded `batches` copy swapped in inside the rolled-back transaction must remove no rows by
+   filter), then a migration generated from the live policies with counted edits removing the
+   organisation-wide arm, the short-circuit test's batches count back to one, the structural suite, the
+   full suite, the probe, the harness again; commit; ask before pushing.
+2. The pharmacy fit-gap when the list arrives.
+
+### 9. Do-not-touch list
+
+As in the 09:15 entry, plus:
+
+- Never put a set test inside an OR in a policy on a table that grows without checking a scoped
+  reader's plan on a seeded copy: the OR stops the set test being an index condition.
+- A performance change's test counts what it removes; add a plan-shape check for every reader class
+  it touches, not only the one it targets.
+
+### 10. Files edited
+
+- `docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md` (status, §7, §8).
+- `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md` (summary, axis E, assessment).
+- `docs/superpowers/plans/2026-10-14-axis-e-remedies.md` (the residual line).
+- `HANDOFF.md` (this entry; the project record's remaining, documents, not-done and next-action lines).
+
+### 11. Memory and docs updated
+
+Memory: `steward-project.md` (the measurement and the regression). Skill observations: see the log.
+
+---
+
+## 2026-10-15 09:15 SAST — Organisation-wide short circuit built; handoff to Part 5
 
 Session: "Steward — Part 4: axis E volume, then the pharmacy fit-gap" (Claude Code, Code tab,
 "Steward" sidebar group, not pinned). It continues from its own 20:15 entry of 2026-10-14 below,
@@ -2108,9 +2233,11 @@ measured (`2026-10-14-axis-e-remedies.md` §7), and on 2026-10-15 the organisati
 (`2026-10-15-org-wide-short-circuit.md`). **Task 8 is complete.**
 **79 migrations**, **37 test files, 438 tests**, all passing 2026-10-15.
 
-Remaining in the core plan: nothing from Task 8. Axis E's residual (an organisation-wide viewer
-building the whole visible set) was built on 2026-10-15 and awaits its measurement at volume
-(`docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md`). **D3 closed, not built** (2026-10-01): measured at 1–5 statements
+Remaining in the core plan: axis E's residual (an organisation-wide viewer building the whole
+visible set) was built on 2026-10-15 and measured the same day
+(`docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md` §7): the list functions gained, but
+the policy change made department members' batch reads walk the organisation's batches. Its remedy
+awaits the author (§8 there). **D3 closed, not built** (2026-10-01): measured at 1–5 statements
 saved per movement, not worth rewriting the helper signatures — see §8 of
 `docs/superpowers/plans/2026-09-08-d3-d4-movement-round-trips.md`. **D6 done**
 (`docs/superpowers/plans/2026-10-01-d6-bound-fefo.md`). **D8 gate and C4 done**
@@ -2133,8 +2260,8 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-15 09:15 (dated entry: organisation-wide short circuit built;
-handoff to Part 5). Header kept in
+**Handoff updated:** 2026-10-15 09:45 (dated entry: the short circuit measured; a regression
+in department batch reads, remedy awaiting the author). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -2360,7 +2487,8 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     before and after, and the one residual.
 34. **Organisation-wide short circuit** — `docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md`.
     The residual: an organisation-wide viewer skips building the visible set. Approved and built
-    2026-10-15 (`5520814`); its measurement at volume is pending.
+    2026-10-15 (`5520814`); measured the same day (§7: the list functions gained, department batch
+    reads regressed); §8 holds the remedy options, awaiting the author.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -2455,9 +2583,10 @@ if it ever stops firing, `scripts/keepalive.log` stops growing — check that fi
   done; D3 was closed after measurement; D8's ceremony deletion is deferred to a verified
   migration squash after the Pro upgrade. The D2 index-selection measurement followed on
   2026-10-12 and changed nothing; its follow-ups are optional (see its plan, §8.7).
-- **The organisation-wide short circuit's measurement at volume** (built 2026-10-15,
-  `docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md`). (Tasks 6 and 7 done 2026-10-13,
-  Task 8 and its remedies 2026-10-14, the short circuit 2026-10-15.)
+- **The remedy for the organisation-wide short circuit's regression** (built and measured
+  2026-10-15, `docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md` §7–8: department
+  members' batch reads walk the organisation's batches). (Tasks 6 and 7 done 2026-10-13, Task 8 and
+  its remedies 2026-10-14, the short circuit 2026-10-15.)
 - Task checkboxes in the plan files are still unchecked. Reconcile or ignore — the tests
   passing is the real record.
 - `steward-prod` project (blocked on Pro upgrade).
@@ -2750,8 +2879,9 @@ reasoning behind the remaining items.
 index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
 2026-10-14):
 
-1. **Measure the organisation-wide short circuit at volume** (the START HERE entry, §8 step 1), then
-   **the pharmacy fit-gap** when the author's stock list arrives. A standing in-transit reconciliation function is still worth
+1. **Remedy the short circuit's regression** once the author chooses
+   (`docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md` §8), then **the pharmacy fit-gap**
+   when the author's stock list arrives. A standing in-transit reconciliation function is still worth
    considering: D1's reproductions showed transfer records can disagree with the ledger while
    `reconcile_holdings` stays clean.
 2. **Optional, each its own plan:** the remaining follow-ups in §8.7 of
