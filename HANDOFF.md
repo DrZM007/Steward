@@ -7,7 +7,348 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-16 10:00 SAST — The three optional follow-ups built and verified
+## START HERE — 2026-10-16 10:30 SAST — Part 5 complete; handoff to Part 6
+
+Session: "Steward — Part 5: short-circuit measurement, then the pharmacy fit-gap" (Claude Code, Code
+tab, "Steward" sidebar group, not pinned). It started on 2026-10-15 at 09:23 from the Part 4 handoff
+(the 2026-10-15 09:15 entry below) and ends here on the author's "then prep handoff", given right
+after the second push. It hands over to a new session, "Steward — Part 6: the pharmacy fit-gap".
+This entry gathers the whole of Part 5 in one place. The five running entries this session wrote
+below it (2026-10-15 09:45, 18:40 and 19:25; 2026-10-16 morning and 10:00) hold the step-by-step
+detail and are not superseded. A sibling session, "Steward — Part 5B", ran in parallel on another
+topic; it is described on its own in §2b so that its work is not credited to Part 5 or missed.
+
+### 1. Where things stand
+
+Steward is a multi-site, multi-department inventory system on Postgres (Supabase), with no interface
+yet and no patient data by design. The inventory core (Tasks 1–8) is complete, every finding of its
+adversarial review is fixed, and this session closed the last open performance item (the
+organisation-wide short circuit, measured, partly reverted and guarded by new tests) and the three
+optional follow-ups that had been carried since Part 4 (an in-transit reconciliation, a bound on the
+cancellation reason, a duplicate index). It also added a new kind of test to the suite: read-path
+plan tests that check, for every visibility-filtered read and every kind of reader, that nothing
+reads in proportion to the organisation. **Nothing from the core plan, Task 8 or the follow-ups is
+open.** The next substantive work is the pharmacy fit-gap, which waits for the author's stock list.
+Separately, Part 5B is planning a local Supabase database and is blocked on the author (§2b).
+
+State, verified by commands run at 10:24 SAST on 2026-10-16:
+
+- Repository `C:\Users\ziyaad.moolla\CLAUDE\steward`, branch `master`, remote `origin` =
+  `https://github.com/DrZM007/Steward.git`, private (an anonymous request returns 404 against a public
+  control's 200, checked before each push). Before this entry's commit, HEAD was `8a0b909` and equal
+  to `origin/master` by `git ls-remote`; the working tree was clean. This entry's docs commit is pushed
+  with the handoff (the finish message gives the final hash).
+- **Migrations: 82 live and 82 files**, the newest `20261016100000_in_transit_reconciliation.sql`,
+  read from `supabase_migrations.schema_migrations` and the folder. Database 25 MB.
+- **Full suite: 452/452 across 39 files** in one run (1,703 s, 2026-10-16 about 09:55), with every
+  migration applied; nothing in SQL or tests has changed since. Structural suite 64/64, with 25 gates
+  in `tests/structural/invariants.test.ts`.
+- **Cross-tenant probe** (`npm run probe`), run after the suite and never alongside it: exit 0; 37
+  client-callable definer functions (3 take no identifier) and 12 internal ones (the new
+  `reconcile_in_transit` is the twelfth); 102 identifier slots pass, 0 findings; 15 client-readable
+  tables, 0 findings; every planted leak caught.
+- **Axis E harness**: last run 2026-10-15 at about 18:30 on remedy A, every control passing. It was
+  not re-run after F1–F3, because none of them is a performance change.
+- Nothing from this session is running.
+- The worktree `.claude/worktrees/affectionate-wu-037dce` belongs to Part 5B: branch
+  `claude/quizzical-dhawan-7f2b99` at `c87a52e`, six commits behind `master`, clean, with no commits of
+  its own and nothing on origin. (The 2026-10-15 18:40 entry below describes it as a detached HEAD at
+  `c7641a9`; that was true when written and is now stale.)
+- **Not verified**: nothing that this session claims as done. Two things are deliberately not done:
+  the axis E harness has not been ported onto the shared fixture helper (not proposed), and the
+  organisation-wide viewer's batch and serial reads still build the whole visible set (the accepted
+  residual, §7).
+
+### 2. What this session did, in order
+
+1. **Readiness check** (2026-10-15 09:24, read-only): git, the live migration count, database size
+   and the structural suite all matched the 09:15 entry. The session was already in the Steward group;
+   it was renamed to its Part 5 title.
+2. **The short circuit measured** (on "go"): `node scripts/measure-scoped-reads.cjs 400000
+   <scratch>/axe-sc.json --no-probes`, 281,320 movements, every control passing. The list-function half
+   worked (organisation-wide list calls 5–17 ms down to 0.85–1.62 ms, the organisation-wide batch read
+   27.5 ms down to 0.65 ms). The policy half regressed department members' batch reads: the OR it
+   added made `id = ANY (visible_batch_ids())` a filter instead of an index condition, so the Lab's
+   50-row read walked 5,690 batches (2.5 ms to 14.3 ms) and the quiet department's walked 29,981 (2.2 ms
+   to 18.9 ms). Recorded in `docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md` §7, with
+   remedy options A, B and C in §8 (`c7641a9`).
+3. **Remedy A** (on "ill go with your recommendation"): test-first, a plan-shape test in
+   `tests/inventory/visibility-cost.test.ts` (a department member's batch read, planned against a
+   seeded `batches` copy swapped in under the real name, must use the set test as an index condition
+   and remove nothing by filter; red: `Seq Scan`, 5,000 removed) and a structural gate (no policy puts
+   an `= ANY` set test inside an OR; red, naming the three policies). Migration
+   `20261015100000_policies_keep_set_index_condition.sql` put the three policies back to their R1 form,
+   generated from the live definitions with an edit matched once in each. Full suite 440/440, probe
+   clean, `5c6e60a`. The harness then lost its pooler connection while seeding on the first attempt; a
+   read-only check found no leftover copy and no orphan backend and the database back to 25 MB once the
+   abort completed, and on "Try again" / "keep going" the second run completed: department batch reads
+   2.1–2.4 ms with nothing walked, organisation-wide list calls 0.85–2.38 ms, the organisation-wide batch
+   read back to 26.9 ms (the accepted residual). Recorded in that plan's §9 (`c87a52e`).
+4. **"did you create any unit tests?" and "shouldnt we add and plan for more unit tests?"**: the answer
+   was that the suite's tests are integration tests against the real database by design, and that the
+   gap the regression exposed is plan shape by kind of reader, not unit tests.
+   `docs/superpowers/plans/2026-10-15-read-path-plan-tests.md` was written and approved (Q1–Q4).
+5. **The read-path plan tests built**: Q3, `vitest.config.ts` excludes `.claude/**` (`5d62137`); Q4, the
+   standing rule recorded in the project record §9; Q2, `tests/helpers/volume-fixture.ts`; Q1,
+   `tests/inventory/read-path-plans.test.ts`, with the earlier batches test moved onto the helper
+   (`03b5d82`). Full suite 446/446 across 38 files, probe clean; docs `4c78e8b`.
+6. **First push** (on "Push the six local commits from c7641a9, after the secrets scan with a positive
+   control. keep going after"): the scan over `80e4689..HEAD` found nothing and its control caught both
+   planted items; `.env` ignored, untracked and outside the range; pushed `80e4689..4c78e8b`.
+7. **The optional follow-ups planned** (on "keep going"):
+   `docs/superpowers/plans/2026-10-16-optional-follow-ups.md` (`4bf427c`).
+8. **The follow-ups built** (on "Approve the follow-ups plan as recommended ... Build them."): F2
+   `4c1cd93` (migration `20261016090000_cancellation_reason.sql`), then F1 and F3 `fc1e561` (migration
+   `20261016100000_in_transit_reconciliation.sql`), each test-first. Full suite 452/452 across 39 files,
+   probe clean; docs `8a0b909`.
+9. **Second push** (on "Push the four local commits from 4bf427c, after the secrets scan with a positive
+   control."): the scan over `4c78e8b..HEAD` (10 files, 776 added lines) found nothing and its control
+   caught both planted items; `.env` ignored and untracked; the repository 404 anonymously; pushed
+   `4c78e8b..8a0b909`, and `git ls-remote` showed the remote equal to HEAD.
+10. This handoff.
+
+Things that went wrong, each recorded where it happened and none left unresolved:
+
+- The process running this session ended once while the full suite ran in the background. The suite
+  had already completed (its log was whole, 440/440), so nothing was lost.
+- The harness's first remedy-A run lost its pooler connection while seeding (above).
+- The new gate's negative control first failed with `operator does not exist: uuid = uuid[]`: the
+  project's known `any ((select ...))` trap, which needs a `::uuid[]` cast.
+- The read-path test's first full run reported the quiet reader's batch read as a 4,997-row walk that
+  was actually the owner's oracle query: auto_explain logs a parameterised statement only when its
+  unnamed portal is dropped, at the start of the next statement, so the oracle's plan arrived inside
+  the next read's capture. Fixed by a simple `select 1` before each capture, and every problem message
+  now quotes the statement it came from (Observation 138).
+- F2's generator first compared the note-class rule unescaped; `pg_get_constraintdef` keeps the `\u`
+  escapes as written. Fixed before anything was written.
+- F1's real-data control first asserted a total difference of at least 56 from the review's "7 units
+  each left in transit"; the function reported 40. Reading the data showed the review was right and the
+  assertion wrong: 7 units are **in transit** on each of eight placements, four with 4 outstanding and
+  four with none. The test now pins that shape (Observation 139).
+
+### 2b. What another session did meanwhile: Part 5B
+
+"Steward — Part 5B: local database, plan first then set up" (Steward group, not pinned, idle since
+2026-10-15 at about 18:37 SAST) works in the worktree `.claude/worktrees/affectionate-wu-037dce`. Its
+own last report, read from its transcript for this entry: it has done only read-only work and has
+installed and started nothing; it is **blocked on the author**, who must start Docker Desktop once and
+accept its terms, let it set up its WSL2 backend (Docker CLI 29.8.2 is installed but the engine is
+down; WSL has no distributions), and say which Docker Desktop licence category applies. Its first
+deliverable, once the author says start, is a plan at
+`docs/superpowers/plans/2026-10-15-local-database.md`, which does not exist yet; nothing is to be built
+before the author approves it. It noted that `package.json` declares the Supabase CLI as `^2.0.0`
+(only `package-lock.json` locks 2.111.0), that `config.toml`'s seed step points at a `seed.sql` that
+does not exist, and that a local/cloud database switch belongs in `tests/helpers/db.ts` (which reads
+`STEWARD_DB_URL`) rather than in `vitest.config.ts`. It has written nothing to this file and committed
+nothing. The old rule "no Docker, do not raise it" is **superseded** (2026-10-15, recorded in
+`steward-infrastructure.md`): the earlier laptop never had Docker, this one has Docker Desktop 29.8.2
+installed but never started, and the author raised local databases themselves ("can we get our
+supabase databases to be local", "some companies may not want cloud databases"). The project record
+§4 and §9 are updated to say so in this entry's commit. Part 6 leaves the local-database work to
+Part 5B and the author.
+
+### 3. Decisions, each with its reason
+
+- **Measure the short circuit before anything else** (the author, "go"; it was the handoff's first
+  step). It rules out building on an unmeasured change.
+- **Record the regression and plan remedies before fixing it** (mine): a fix changes SQL, and the
+  standing rule is a plan the author approves first.
+- **Remedy A, the policies back to their R1 form with the list functions' short circuit kept** (the
+  author, on my recommendation): it returns every reader to measured figures and leaves the residual
+  (27 ms at 30,000 batches) on the few organisation-wide readers rather than the many department
+  members. It rules out B for now (unproven) and C (expected to plan as today).
+- **A structural gate as well as the plan-shape test** (mine): the test covers `batches`; the gate covers
+  every policy and catches the shape before any data exists, in line with the project's rule to prefer a
+  structural guard.
+- **The 0.2–1.7 ms rise in department list calls left unattributed** (mine): calls the change did not
+  touch varied more between runs (an untouched call read 17.4, 7.0 and 17.2 ms across three runs).
+- **Re-run the harness only after a read-only residue check** (mine, then the author's "keep going"): the
+  dropped run's C8 reading (34.1 MB) needed explaining before a second run could be trusted.
+- **"Not unit tests"** (mine, accepted with the read-path plan's approval): nearly all of Steward's logic
+  is SQL, and every serious defect has been a behaviour of the real Postgres, which a mocked database
+  would pass over. Unit tests become the main layer when the interface is built.
+- **The read-path tests' five deviations from their plan's wording** (mine, each recorded with its reason
+  in that plan's §7): a ninth swapped table (`transfer_discrepancies`); the walk assertion on the quiet
+  reader only, because a busy department's page legitimately walks about page / share rows; client reads
+  unordered and compared as a subset so ORDER BY cannot steer the plan; the portal flush; a negative
+  control that asserts both checks fire.
+- **Exclude `.claude/**` from test discovery** (the author, Q3): another session's worktree inside the
+  repository was swept into this checkout's runs and its tests ran against the shared database.
+- **A performance change is measured at volume before it is pushed** (the author, Q4; recorded in the
+  project record §9): the short circuit passed every test, was pushed, and only the harness showed the
+  regression.
+- **Push only on the author's word, after a secrets scan with a positive control** (the project's rule;
+  the author named it in both push instructions).
+- **F1 internal, not client-callable** (the author, on my recommendation): it mirrors
+  `reconcile_holdings_full` and answers the integrity question without a new client surface. It joins
+  the organisation-parameter gate's argued exceptions.
+- **F2 as a column, not a check in the function** (the author, option (a)): the constraint holds on
+  every path and C5's gate already enforces it for the column.
+- **F3 inside F1's migration** (the author, on my recommendation): D2 advised dropping the index when
+  another migration was due; this was the occasion.
+- **F1 as a `union all` grouped by placement** (mine): GROUP BY treats nulls as equal, so no full outer
+  join on `is not distinct from` is needed.
+- **F1's real-data control pinned to the data's actual shape** (mine): only that test reads the
+  concurrency organisation, whose data is the axis D harness's and is written by nothing in the suite.
+- **No harness run after F1–F3** (mine): none is a performance change, and the standing rule is about
+  performance changes.
+
+### 4. Options considered and rejected
+
+- For the regression: **B**, a policy whose two OR arms are both index conditions (a hoped-for
+  BitmapOr): unproven, and only a seeded copy could show whether the planner chooses it with initplan
+  values it cannot see at plan time. Kept as the route if the residual ever matters. **C**, two
+  permissive policies: Postgres ORs permissive policies into one expression, so it is expected to plan
+  as today.
+- Timing thresholds in tests: the free tier's run-to-run variance is more than twofold.
+- A local in-process or substitute database for faster tests (in the read-path plan's §4): it would not
+  reproduce Supabase's roles, pooler or planner statistics. (Part 5B's local Supabase is a different
+  question, a real Postgres with Supabase's stack, and is the author's and Part 5B's to settle.)
+- Porting the axis E harness onto `volume-fixture.ts` now: it works and its controls are its own.
+- F2's option (b), a check in `cancel_transfer`: a function body a later edit can drop.
+- A client-callable `reconcile_in_transit`: a new client surface with its own scope test; left open.
+- Leaving F3's duplicate index in place.
+- Re-running the harness straight after the dropped connection without checking residue.
+
+### 5. Minor details
+
+- The axis E harness's disk guard scales its requested 400,000 movements by the pilot's bytes per row:
+  281,320 at 907 bytes and 274,880 at 927 bytes in this session's two full runs. Compare runs per call.
+- Free-tier variance: the organisation-wide `visible_batch_ids()` call, untouched by any change, read
+  17.4, 7.0 and 17.2 ms in three runs.
+- The read-path fixture: 50 departments (0 busy, 1 quiet); 15,000 ledger rows plus 5,000 of a synthetic
+  second tenant; 5,000 batches, none expired; 3,000 transfers, one in 33 open; a discrepancy on every
+  second transfer; 2,000 serials; a snapshot per holding; nine tables swapped. The file takes about
+  135 s; the full suite now takes about 28–30 minutes (1,703–1,794 s).
+- `list_stock_movements_by_seq` orders by `seq` and filters by location afterwards, so it was the read
+  most likely to walk for a quiet department; it passes at the fixture's volume (the planner takes the
+  location indexes). The harness never measured it.
+- In plan-capture tests through notices, drop the open portal with `select 1` before capturing, and
+  attribute each plan by its `Query Text`.
+- `x = any ((select f()))` needs `::uuid[]` on the subquery, or Postgres reports `uuid = uuid[]`.
+- `pg_get_constraintdef` shows C5's character rules with their `\u` escapes as written (the regex engine
+  reads them); compare escaped text.
+- `steward_private.reconcile_in_transit(p_org_id)` returns `item_id, batch_id, serial_id, in_transit,
+  outstanding`, one row per placement that disagrees. On the concurrency organisation
+  `00000000-0000-4000-8000-0000000008a0` it returns eight rows, `7/4` four times and `7/0` four times.
+- `cancel_transfer` sets `status` to `cancelled` when nothing was received and `closed` otherwise; it
+  writes `cancellation_reason` in both cases, and the audit entry keeps the reason too.
+- In this app, `cd` inside a Bash call changes the session's working directory persistently; use
+  absolute paths.
+- Many MCP servers time out at startup in this app; nothing in Steward's work depends on them.
+- claude-mem's capture was paused for its quota (93% and later 99% weekly usage) for parts of this
+  session, so its record of Part 5 may be thin; this file and `steward-project.md` are the record.
+- Scratch tooling, not in the repository, in this session's scratchpad
+  (`C:\Users\ZIYAAD~1.MOO\AppData\Local\Temp\claude\C--Users-ziyaad-moolla-CLAUDE-steward\5fb399ad-57d5-4982-a85f-3bfaf68d43db\scratchpad\`):
+  `secrets-scan.cjs` (reusable for the next push: `node secrets-scan.cjs <repo> <range>`; it plants a
+  connection string and the live password as its control and prints only counts and pattern names),
+  `compare-axe.cjs` (two harness JSON results call by call), `summarise-axe.cjs`, `gen-policies.cjs`,
+  `gen-f2.cjs`, `live-defs.cjs`, `residue-check.cjs`, `concurrency-org.cjs`, `readiness-db.cjs`, and the
+  harness results `axe-sc.json` (short circuit) and `axe-fix2.json` (remedy A), and `part6-prompt.md`
+  (the Part 6 brief, paste-able if the session card fails). The scratchpad is
+  session-scoped and may not survive; each script is small and the pattern is in this file.
+
+### 6. The author's words that matter
+
+"go"; "ill go with your recommendation"; "keep going"; "did you create any unit tests?"; "Try again";
+"report"; "shouldnt we add and plan for more unit tests?"; "Approve Q1-Q4 of the read-path plan tests
+plan as written. Build after the harness results are recorded."; "Push the six local commits from
+c7641a9, after the secrets scan with a positive control. keep going after"; "Approve the follow-ups plan
+as recommended: F1 internal in-transit reconciliation, F2 option (a) a cancellation_reason column, F3
+drop the duplicate index inside F1's migration. Build them."; "Push the four local commits from 4bf427c,
+after the secrets scan with a positive control."; "then prep handoff". Once, the author declined a
+read-only residue check mid-turn and then said "keep going": the pause meant wait, not forbid.
+
+### 7. Open questions and decisions awaiting the author
+
+1. **The pharmacy stock list** (the author; blocks the fit-gap). When it arrives: a fit-gap document
+   (configuration against gaps), the list kept out of the repository, no patient data, its structure read
+   first.
+2. **Part 5B's blockers** (the author): Docker Desktop started with its terms accepted, its WSL2 backend
+   set up, and the licence category. Part 5B will then plan before building, and intends to touch
+   `tests/helpers/db.ts` and `package.json`; Part 6 should check with Part 5B before editing those or
+   `vitest.config.ts`.
+3. Optional: a client-callable `reconcile_in_transit` for organisation-wide `view_reports` holders.
+4. Optional: the organisation-wide viewer's batch and serial read residual (27 ms at 30,000 batches,
+   growing with batches); option B of the short-circuit plan's §8, with a harness probe first.
+5. Optional: port the axis E harness onto `tests/helpers/volume-fixture.ts` the next time it changes.
+6. Unchanged from earlier entries: the product name before any commercial use; duplicate Observation 82;
+   Observations 121 and 122 (lost from the skill log, recoverable only from the Part 2 session's
+   transcript, on the author's say); the project record §10 items.
+7. The skill-observation weekly review last ran 2026-10-12; by the task-observer's rule it is due again
+   from 2026-10-19 (offer it, never gate work on it).
+
+### 8. Next steps, in order
+
+1. **Readiness check, then wait** for the author's prompt (the Part 6 brief says exactly this). The
+   brief is offered as a one-click session card and is also saved as a paste-able file,
+   `part6-prompt.md` in this session's scratchpad (the path is in §5). If the card fails with
+   "couldn't start suggested task", the cause has been the Store-packaged app's git-shadow items, and
+   the fix is for the author to double-click `C:\Users\Ziyaad.Moolla\shadow-fix\fix-git-shadow.cmd`
+   (memory `claude-app-git-shadow-msix.md`); a session cannot apply it.
+2. **The pharmacy fit-gap** when the stock list arrives: read its structure only first (columns and row
+   count, no content), keep it out of the repository, check it carries no patient data, then write the
+   fit-gap document mapping each requirement to configuration (custom attributes, per-department
+   configuration, reason codes) or to a gap worth surfacing as a design signal (the project record §10).
+3. Before touching `tests/helpers/db.ts`, `package.json` or `vitest.config.ts`, check Part 5B's state.
+
+### 9. Do-not-touch list
+
+As in every entry below, and in particular:
+
+- Never run the axis E harness, the full suite and the probe at the same time; each needs the database
+  to itself.
+- Never put a set test inside an OR in a policy (the gate fails it); never add a visibility-filtered
+  read without checking every kind of reader's plan.
+- A performance change is measured at volume before it is pushed (the project record §9).
+- In a plan-capture test, drop the open portal before capturing and attribute plans by query text.
+- Keep `vitest.config.ts`'s `.claude/**` exclusion.
+- The worktree `.claude/worktrees/affectionate-wu-037dce` and its branch are Part 5B's: do not edit,
+  remove, commit in or prune them.
+- Leave the local-database work (Docker, a local Supabase stack, the test suite's database switch) to
+  Part 5B and the author.
+- Never grant `reconcile_in_transit` or `reconcile_holdings_full` to a client role.
+- The concurrency organisation's data is append-only harness data and `in-transit-reconciliation.test.ts`
+  pins it; do not "clean" it.
+- Generate any migration that replaces a function or policy from its live definition, with counted
+  edits, after every earlier migration touching it is applied.
+- Push only on the author's word or a handoff request, after the secrets scan with a positive control.
+
+### 10. Files and locations
+
+Created this session:
+- `supabase/migrations/20261015100000_policies_keep_set_index_condition.sql` (remedy A),
+  `20261016090000_cancellation_reason.sql` (F2), `20261016100000_in_transit_reconciliation.sql` (F1, F3).
+- `tests/helpers/volume-fixture.ts` (the copy-and-swap helper), `tests/inventory/read-path-plans.test.ts`
+  (the read-path plan tests), `tests/inventory/in-transit-reconciliation.test.ts` (F1).
+- `docs/superpowers/plans/2026-10-15-read-path-plan-tests.md`,
+  `docs/superpowers/plans/2026-10-16-optional-follow-ups.md`.
+
+Edited this session:
+- `tests/inventory/visibility-cost.test.ts` (the batches plan-shape test; the organisation-wide count
+  back to one), `tests/structural/invariants.test.ts` (the OR gate; the scope map and the
+  organisation-parameter exceptions name `reconcile_in_transit`), `tests/inventory/input-hygiene.test.ts`
+  (F2), `tests/inventory/integrity.test.ts` (F3), `vitest.config.ts` (the exclusion).
+- `docs/superpowers/plans/2026-10-15-org-wide-short-circuit.md` (status, §7–9),
+  `docs/superpowers/plans/2026-10-14-axis-e-remedies.md` (the residual line),
+  `docs/superpowers/specs/2026-10-13-task-8-adversarial-review.md` (summary, axis E, assessment, the
+  committed-data note), `README.md` (82 migrations, 452 tests), this file (six entries and the project
+  record).
+
+Commits this session, all pushed: `c7641a9`, `5c6e60a`, `5d62137`, `c87a52e`, `03b5d82`, `4c78e8b`,
+`4bf427c`, `4c1cd93`, `fc1e561`, `8a0b909`, and this entry's docs commit.
+
+### 11. Memory and docs updated
+
+Memory: `steward-project.md` (Part 5's stretches and this handoff), `steward-infrastructure.md` (the
+portal trap and the worktree exclusion, added with this entry). Skill observations 135 (measure every
+kind of reader before a performance change ships), 136 (a nested worktree swept into test discovery),
+138 (auto_explain's portal timing) and 139 (an expected value from prose checked against the data), plus
+one checkpoint marker. The docs listed in §10.
+
+---
+
+## 2026-10-16 10:00 SAST — The three optional follow-ups built and verified
 
 Session: "Steward — Part 5: short-circuit measurement, then the pharmacy fit-gap", continuing from its
 own entry below. Not a handoff: the running record. Read this entry, then
@@ -2601,8 +2942,8 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-16 10:00 (dated entry: the three optional follow-ups built and
-verified). Header kept in
+**Handoff updated:** 2026-10-16 10:30 (dated entry: Part 5 complete; handoff to "Steward — Part 6:
+the pharmacy fit-gap"). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -2696,9 +3037,13 @@ application.
 
 ## 4. Local environment — quirks that will bite
 
-- **No Docker on this machine, and the user has asked that it not be raised again.** No
-  local Supabase stack, no `supabase db diff`, no `supabase test db`. Migrations are
-  hand-written; tests run against remote `steward-dev`.
+- **Docker: superseded 2026-10-15.** The earlier rule ("no Docker, do not raise it") held for
+  the whole build because the previous laptop never had Docker. This laptop has Docker Desktop
+  29.8.2 installed but never started, and the author raised local databases themselves; the
+  session "Steward — Part 5B: local database" is planning a local Supabase stack, blocked on the
+  author starting Docker Desktop and answering its licence category. Until that is set up: no
+  local stack, no `supabase db diff`, no `supabase test db`. Migrations are hand-written; tests
+  run against remote `steward-dev`.
 - **`C:\Users\ziyaad.moolla\CLAUDE\package.json` breaks `npm install`** (it declares a
   GitHub dependency, `hyperframes-monorepo`). Steward sits inside that folder, so it has
   its own `package.json` specifically to stop npm walking up. Never run npm in Steward
@@ -2994,7 +3339,7 @@ scheduled report delivery by email.
 
 ## 9. Constraints — do not relitigate without re-reading the reviews
 
-- No Docker. Do not suggest it.
+- Docker: superseded 2026-10-15 (§4); the local-database work belongs to Part 5B and the author.
 - Every table: `org_id uuid not null`, RLS enabled **and** forced.
 - Every `security definer` function: `set search_path = ''`, fully-qualified references, no
   `EXECUTE` to `anon`/`public`, never accepts acting user or organisation as a parameter.
