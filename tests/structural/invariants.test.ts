@@ -49,6 +49,9 @@ const FUNCTION_READ_ONLY: Record<string, string> = {
   // Collaboration Part B (20261016120000): one row per recipient per event, so
   // it grows without bound and was born function-read-only.
   notifications: 'list_notifications',
+  // Collaboration Part C (20261016130000): requests accumulate with every
+  // raise and are never deleted.
+  requests: 'list_requests',
 };
 
 describe('structural invariants', () => {
@@ -858,6 +861,7 @@ describe('structural invariants', () => {
         li: 'tests/inventory/ledger-integrity.test.ts',
         loc: 'tests/foundation/locations.test.ts',
         nt: 'tests/collaboration/notifications.test.ts',
+        rq: 'tests/collaboration/requests.test.ts',
         mh: 'tests/inventory/movement-helpers.test.ts',
         mov: 'tests/inventory/movements.test.ts',
         orgs: 'tests/foundation/organisations.test.ts',
@@ -875,6 +879,8 @@ describe('structural invariants', () => {
       };
       const EVERY_TRANSFER_FN =
         'refuses another organisation transfer to every transfer function, as it refuses an absent one';
+      const EVERY_REQUEST_FN =
+        "refuses another organisation's request to every request function exactly as an absent one";
       const MOVEMENT_HELPERS = 'keeps the movement helpers that read rows by id away from every client role';
       const OTHER_INTERNAL = 'keeps the other internal helpers away from every client role';
       const SCOPE_COVERAGE: Record<string, Coverage[]> = {
@@ -882,6 +888,10 @@ describe('structural invariants', () => {
         // function comment. Reachable only from the movement functions, which
         // have already derived the organisation.
         apply_holding_delta: [{ notClientCallable: OTHER_INTERNAL, file: F.li }],
+        // Collaboration Part C (20261016140000). The every-function test hands
+        // each a foreign request and an absent one, and fulfil_request a foreign
+        // source place; its batch and serial are re-validated by dispatch.
+        approve_request: [{ test: EVERY_REQUEST_FN, file: F.rq }],
         assign_role: [
           { test: 'refuses to assign a role belonging to another organisation', file: F.perm },
           // Task 8 (20261013150000): the scope location was never checked
@@ -906,6 +916,7 @@ describe('structural invariants', () => {
         // message (the oracle case). dispatch_transfer's item, batch and serial
         // are re-validated by record_movement_impl, covered as for
         // record_movement.
+        cancel_request: [{ test: EVERY_REQUEST_FN, file: F.rq }],
         cancel_transfer: [{ test: EVERY_TRANSFER_FN, file: F.tr }],
         // The D7 helpers (20260820300000) were granted to authenticated on the
         // argument that they "reveal nothing a caller could not already reach".
@@ -927,6 +938,7 @@ describe('structural invariants', () => {
           { test: "will not scope a reason code to another organisation's location", file: F.rc },
         ],
         create_serial: [{ test: "will not create a serial against another organisation's item", file: F.bs }],
+        decline_request: [{ test: EVERY_REQUEST_FN, file: F.rq }],
         create_unit_of_measure: [
           { noEntityId: 'Takes a code, a name and a flag; scoping proven by "unit of measure codes are unique per organisation, not global".' },
         ],
@@ -935,6 +947,7 @@ describe('structural invariants', () => {
           { noEntityId: 'Takes a key, label, type and flag; scoping proven by "scopes attribute definitions per organisation".' },
         ],
         dispatch_transfer: [{ test: 'refuses a destination belonging to another organisation at dispatch', file: F.tr }],
+        fulfil_request: [{ test: EVERY_REQUEST_FN, file: F.rq }],
         // The scope check itself.
         // Task 8 A5 (20261014100000): organisation-wide checks; internal.
         has_permission_org_wide: [{ notClientCallable: OTHER_INTERNAL, file: F.li }],
@@ -986,6 +999,13 @@ describe('structural invariants', () => {
           },
         ],
         notify: [{ notClientCallable: 'keeps the notification helpers away from every client role', file: F.nt }],
+        list_requests: [
+          { test: 'shows list_requests only the caller organisation requests, and pages by keyset', file: F.rq },
+          { test: "refuses another organisation's request as a cursor exactly as an absent one", file: F.rq },
+        ],
+        raise_request: [
+          { test: "refuses another organisation's item or place to raise_request exactly as absent ones", file: F.rq },
+        ],
         list_stock_holdings: [
           { test: 'refuses a foreign location to list_stock_holdings, indistinguishably from an absent one', file: F.pag },
         ],
