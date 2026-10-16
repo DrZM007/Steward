@@ -7,7 +7,118 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-16 10:30 SAST — Part 5 complete; handoff to Part 6
+## 2026-10-16 14:20 SAST — Part 6: the pharmacy fit-gap prepared while the stock list is awaited
+
+Session: "Steward — Part 6: the pharmacy fit-gap" (Claude Code, Code tab, "Steward" sidebar group
+through its parent Part 5, not pinned). Started 2026-10-16 at 10:46 from the 10:30 handoff entry
+below. Not a handoff: the running record. Read this entry, then
+`docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md`, then the 10:30 entry, which
+still holds the full state of Part 5.
+
+### 1. Where things stand
+
+**The stock list has not arrived.** On the author's "keep working on steward", the half of the
+fit-gap that needs no list is done: `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md`
+records what Steward can be configured to do today (read from the live catalogue), maps 22 likely
+pharmacy requirements provisionally, lists the likely columns of the list and where each would land,
+sets the reading procedure and lists eight questions for the pharmacy contact. Nothing in SQL or tests
+changed.
+
+State, verified by commands run in this session:
+
+- Readiness check at 10:50 (read-only), everything matching the 10:30 entry: `master` clean, HEAD
+  `63094ae` equal to `origin/master` by `git ls-remote`; 82 migrations live and 82 files, newest
+  `20261016100000`; database 25 MB; `npx vitest run tests/structural` 64/64 across 5 files (25 gates
+  in `invariants.test.ts`). Part 5B's worktree at `c87a52e` on `claude/quizzical-dhawan-7f2b99`,
+  untouched.
+- This entry's docs commit is **local**; origin is at `63094ae` (ask before pushing).
+- Nothing is running.
+
+### 2. What this session did
+
+1. Readiness check (above). The brief's `move_sessions(["self"])` was refused: a nested session moves
+   only with its parent. It already sat in the Steward group through Part 5, so nothing was moved
+   (Observation 133, second sighting, logged as a checkpoint marker).
+2. Read the designed extension points (core design §§6, 8.5, 12; platform design §§2–5).
+3. Audited the live catalogue read-only with two scratch scripts (`config-surface.cjs`,
+   `config-detail.cjs` in this session's scratchpad): tables and columns, enums, check constraints,
+   defaults, client-callable functions, permission keys named in function bodies, seeded system
+   reason codes. No row content read.
+4. Wrote the preparation document; brought the project record into line (below).
+
+### 3. Findings, each with its evidence
+
+- **Extension point 1 is half built.** Custom attributes exist on items only, defined
+  organisation-wide (`item_attribute_definitions`, value types text, number, boolean, date). The
+  design's per-category definitions and movement attributes are deferred (project record §13). No
+  organisation has defined one.
+- **Extension point 2 is mostly not built.** Reason codes per location, private locations and
+  availability-excluded categories exist. Second-person confirmation, an expiry-mandatory switch and
+  any department settings table do not. `backdating_window` (72 h) and `transfer_ageing_threshold`
+  (7 days) are organisation-level.
+- **Extension point 3 is built as designed** (seven system types, location scope, strict mapping).
+- **Three design signals** for the fit-gap to confirm or dismiss: `batches.expiry_date` is required,
+  so a lot without an expiry has no honest home; free-text fields (`external_reference`, reasons,
+  descriptions) are an open channel for participant identifiers, since the boundary is enforced only
+  by the schema having no such field; the `return` movement is inbound only (tests book it with no
+  source; it needs `receive_stock`), so a return to a sponsor or supplier would be reported as
+  discarded or issued for use.
+- **A stale count in the project record, corrected**: five permission keys are unreferenced, not six.
+  `view_stock_detail` has been checked by `detail_org_wide` and `visible_location_ids` since A4.
+
+### 4. Decisions, each with its reason
+
+- **Prepare rather than wait** (mine, on "keep working on steward"): the fit-gap is the next real work
+  and is blocked only on its input; the half that needs no list shortens the work when it arrives and
+  surfaces the boundary questions early, when they are cheap.
+- **Prepare rather than take an optional item** (mine): the §7 optional items of the 10:30 entry are
+  small and none is pressing (the residual is 27 ms for the few organisation-wide readers; a
+  client-callable reconciliation has no interface to call it).
+- **Provisional, and labelled so** (mine): the requirements in §3 of the document are what a research
+  site's pharmacy is likely to need, not what this one has said; each names what to confirm.
+- **Design signals recorded, nothing proposed for building** (mine): each may prove not to arise.
+- **Planning the collaboration stage not started** (mine): the fit-gap is meant to inform design, and
+  the next stage is the author's choice.
+
+### 5. Minor details
+
+- The ltree extension's functions are executable by `authenticated`; they are the extension's own
+  and the structural gates already account for them. Not a finding.
+- Approximate live rows (statistics, all test and harness data): 12 organisations, 163 items, 132
+  reason codes, 1,157 movements, 373 transfers; `item_attribute_definitions`, `item_categories`,
+  `unit_conversions` and `stock_ledger_snapshots` empty.
+- A Postgres regular expression rejects a repetition count above 255 (`{0,300}`): the second audit
+  script's last query failed on it; the answer came from the migrations and tests instead.
+- In this app, `cd` inside a Bash call moved the session's working directory once more; absolute
+  paths are safer.
+
+### 6. The author's words that matter
+
+"keep working on steward".
+
+### 7. Open questions and decisions awaiting the author
+
+1. **The pharmacy stock list**, and the eight questions in §6 of the preparation document, which can
+   go to the pharmacy contact now.
+2. **Push** this entry's docs commit (secrets scan with a positive control first).
+3. **What next while the list is awaited**: the collaboration stage (requests, approvals,
+   notifications) or the module framework with cold chain, each needing a plan first; or wait.
+4. Unchanged from the 10:30 entry's §7: Part 5B's blockers, the optional items, the product name,
+   Observations 82, 121 and 122, the weekly skill review from 2026-10-19.
+
+### 8. Files
+
+- `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md` (new).
+- `HANDOFF.md`: this entry; the 10:30 entry's heading (no longer "START HERE"); the project record's
+  updated line, §5 (document 37), §7 (five unreferenced keys) and §13 (the fit-gap's starting point).
+
+### 9. Memory and docs updated
+
+Memory: `steward-project.md`. Skill log: a checkpoint marker reinforcing Observation 133.
+
+---
+
+## 2026-10-16 10:30 SAST — Part 5 complete; handoff to Part 6
 
 Session: "Steward — Part 5: short-circuit measurement, then the pharmacy fit-gap" (Claude Code, Code
 tab, "Steward" sidebar group, not pinned). It started on 2026-10-15 at 09:23 from the Part 4 handoff
@@ -2942,8 +3053,8 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-16 10:30 (dated entry: Part 5 complete; handoff to "Steward — Part 6:
-the pharmacy fit-gap"). Header kept in
+**Handoff updated:** 2026-10-16 14:20 (dated entry: Part 6, the pharmacy fit-gap prepared while the
+stock list is awaited). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -3182,6 +3293,11 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
 36. **Optional follow-ups** — `docs/superpowers/plans/2026-10-16-optional-follow-ups.md`. F1 an
     internal in-transit reconciliation, F2 the unbounded cancellation reason, F3 the duplicate
     `stock_movements_reverses_idx`. Approved and built 2026-10-16 (`4c1cd93`, `fc1e561`; §7).
+37. **Pharmacy fit-gap preparation** — `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md`.
+    Written while the stock list is awaited: the configuration surface read from the live catalogue
+    against the design's three extension points, 22 likely requirements provisionally mapped, the
+    list's likely columns, the reading procedure and questions for the pharmacy contact. Three design
+    signals for the fit-gap to confirm. Changes nothing.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -3284,10 +3400,12 @@ if it ever stops firing, `scripts/keepalive.log` stops growing — check that fi
 - Collaboration (requests, approvals, notifications) and the interface. Requests are
   deliberately NOT in the inventory core plan; they are the collaboration stage.
 
-**Six permission keys are defined but referenced by no SQL** (corrected 2026-10-14: earlier
-revisions said seven and listed `manage_users`, which `assign_role` checks), because they gate
-features not yet built: `view_stock_detail`, `view_cross_department_availability`,
-`raise_request`, `approve_request`, `perform_stocktake`, `manage_roles`. That is by design —
+**Five permission keys are defined but referenced by no SQL** (corrected 2026-10-16 from the live
+function bodies: `view_stock_detail` has been checked by `detail_org_wide` and
+`visible_location_ids` since A4, 2026-10-14; an earlier correction that day had taken the list from
+seven to six by removing `manage_users`, which `assign_role` checks), because they gate features
+not yet built: `view_cross_department_availability`, `raise_request`, `approve_request`,
+`perform_stocktake`, `manage_roles`. That is by design —
 the enum was written once so the permission model would not need migrating every stage — but
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
@@ -3575,8 +3693,10 @@ reasoning behind the remaining items.
 index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
 2026-10-14):
 
-1. **The pharmacy fit-gap** when the author's stock list arrives. (The standing in-transit
-   reconciliation is built: `steward_private.reconcile_in_transit`, 2026-10-16.)
+1. **The pharmacy fit-gap** when the author's stock list arrives, starting from
+   `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md` (its §5 is the reading
+   procedure). (The standing in-transit reconciliation is built:
+   `steward_private.reconcile_in_transit`, 2026-10-16.)
 2. **Optional, each its own plan:** the remaining follow-ups in §8.7 of
    `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md`. Two of them, the
    location-history indexes and pinning the list functions to custom plans, were built as R2 and
