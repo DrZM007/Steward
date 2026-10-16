@@ -7,6 +7,77 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
+## 2026-10-16 14:30 SAST — Part 6: the collaboration stage planned
+
+Session: "Steward — Part 6: the pharmacy fit-gap", continuing from its own 14:20 entry below. Not a
+handoff: the running record. Read this entry, then
+`docs/superpowers/plans/2026-10-16-collaboration-stage.md`.
+
+### 1. Where things stand
+
+**The collaboration stage is planned and awaits the author** (its §10, Q1–Q11). Nothing is built;
+no SQL or test changed. The pharmacy fit-gap still waits for the stock list.
+
+- Branch `master`. Local, not pushed: `96c9223` (the fit-gap preparation) and this entry's docs
+  commit. Origin is at `63094ae` (ask).
+- 82 migrations; structural suite 64/64 after the 14:20 docs changes. Nothing is running.
+
+### 2. What this stretch did
+
+1. On "Plan the collaboration stage (requests, approvals, notifications). Plan only, nothing built
+   until I approve.": read design §§5.5, 6.8, 6.11, 7.3 and platform §6, the Task 6 plan for the
+   project's plan form, and the live definitions of `visible_location_ids`, `detail_org_wide`,
+   `has_permission`, `resolve_required_permission`, `site_of`, `current_org_id`, `dispatch_transfer`,
+   `list_transfers`, `select_batches_fefo`, `refuse_foreign_key_use` and the seeded reason codes
+   (scratch script `collab-defs.cjs`, read-only), and the structural gate list.
+2. Wrote the plan: four parts (A availability, B notifications, C requests, D transfer
+   notifications), the gates each new object must pass, about thirty failing tests by part, a
+   seven-step sequence, eleven decisions.
+
+### 3. Decisions, each with its reason
+
+- **The project's plan form, not the writing-plans skill's code-in-every-step template** (mine): the
+  standing rule generates replacing migrations from live definitions at build time, so literal SQL in
+  a plan would be stale; every approved Steward plan has had this form.
+- **Recommendations in the plan** (mine; the author decides): two availability bands until reorder
+  points exist; six request states (adds `closed`, as transfers have); fulfilled on dispatch, a
+  cancelled transfer reopening the remainder; self-approval allowed and visible; request visibility
+  through the detail set or the request keys; notification types as an enum; preferences, deliveries
+  and realtime deferred; transfer notifications for every transfer; approval and dispatch as two
+  steps, a departure from design §6.8's "approval creates a transfer", because a transfer books stock
+  into transit the moment it exists.
+- **Timed alerts out of the stage** (mine): overdue transfers, expiry and reorder alerts need a
+  scheduler, and `pg_cron` is not installed.
+
+### 4. Facts found that the plan rests on
+
+- FEFO selects at exactly one location, not a subtree, and stock usually sits in storage beneath a
+  department; fulfilment therefore names a source at or beneath the supplying location.
+- `visible_location_ids()` counts stock-handling keys and `view_stock_detail` only, so an approver
+  without stock keys would see no requests unless the request keys are added to visibility (Q6).
+- No index on `stock_holdings` leads with the item; the availability read's plan test decides whether
+  one is needed.
+- Task 6 already split the transfer keys by endpoint for this flow, so dispatch and receipt rights
+  need no change.
+
+### 5. Open questions and decisions awaiting the author
+
+1. **The collaboration plan, Q1–Q11.**
+2. **Push** `96c9223` and this entry's docs commit (secrets scan with a positive control first).
+3. As in the 14:20 entry: the stock list and the questions for the pharmacy contact; Part 5B's
+   blockers; the optional items; the weekly skill review from 2026-10-19.
+
+### 6. Files
+
+- `docs/superpowers/plans/2026-10-16-collaboration-stage.md` (new).
+- `HANDOFF.md`: this entry; the project record's updated line, §5 (document 38) and §13 (step 0).
+
+### 7. Memory and docs updated
+
+Memory: `steward-project.md`.
+
+---
+
 ## 2026-10-16 14:20 SAST — Part 6: the pharmacy fit-gap prepared while the stock list is awaited
 
 Session: "Steward — Part 6: the pharmacy fit-gap" (Claude Code, Code tab, "Steward" sidebar group
@@ -3053,8 +3124,8 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-16 14:20 (dated entry: Part 6, the pharmacy fit-gap prepared while the
-stock list is awaited). Header kept in
+**Handoff updated:** 2026-10-16 14:30 (dated entry: Part 6, the collaboration stage planned).
+Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -3298,6 +3369,11 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     against the design's three extension points, 22 likely requirements provisionally mapped, the
     list's likely columns, the reading procedure and questions for the pharmacy contact. Three design
     signals for the fit-gap to confirm. Changes nothing.
+38. **Collaboration stage plan** — `docs/superpowers/plans/2026-10-16-collaboration-stage.md`. Part A
+    the availability directory (two bands), Part B in-app notifications (enum types, one row per
+    recipient, written in the event's transaction), Part C requests and approvals (six states,
+    fulfilment by dispatch through a shared `dispatch_transfer_impl`), Part D transfer notifications.
+    Eleven decisions for the author (§10). **Awaiting approval; nothing built.**
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -3693,6 +3769,8 @@ reasoning behind the remaining items.
 index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
 2026-10-14):
 
+0. **The collaboration stage**, once the author answers
+   `docs/superpowers/plans/2026-10-16-collaboration-stage.md` §10 (planned 2026-10-16, not built).
 1. **The pharmacy fit-gap** when the author's stock list arrives, starting from
    `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md` (its §5 is the reading
    procedure). (The standing in-transit reconciliation is built:
