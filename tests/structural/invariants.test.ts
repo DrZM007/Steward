@@ -848,6 +848,7 @@ describe('structural invariants', () => {
         | { argued: string; test: string; file: string };
       const F = {
         audit: 'tests/foundation/audit.test.ts',
+        av: 'tests/collaboration/availability.test.ts',
         bs: 'tests/inventory/batches-serials.test.ts',
         fefo: 'tests/inventory/fefo.test.ts',
         items: 'tests/inventory/items.test.ts',
@@ -964,6 +965,11 @@ describe('structural invariants', () => {
         // is GLOBALLY unique, so a cursor harvested from a victim's movement is
         // meaningful input to list_stock_movements_by_seq.
         list_audit_log: [{ test: 'shows list_audit_log only the caller organisation rows', file: F.pag }],
+        // Collaboration Part A (20261016110000): the oracle case for both the
+        // item and the cursor.
+        list_item_availability: [
+          { test: "refuses another organisation's item or cursor exactly as absent ones", file: F.av },
+        ],
         list_stock_holdings: [
           { test: 'refuses a foreign location to list_stock_holdings, indistinguishably from an absent one', file: F.pag },
         ],
@@ -1030,6 +1036,11 @@ describe('structural invariants', () => {
         // guard that only ever blocks is an outage.
         validate_page_limit: [{ notClientCallable: OTHER_INTERNAL, file: F.li }],
         validate_serial_placement: [{ notClientCallable: MOVEMENT_HELPERS, file: F.li }],
+        // Collaboration Part A (20261016110000): answers for the caller's own
+        // grants; internal all the same.
+        visible_locations_for_key: [
+          { notClientCallable: 'keeps visible_locations_for_key away from every client role', file: F.av },
+        ],
         // Argued until Task 8 (it derives the organisation and the actor
         // itself); internal since 20261014091000, the author's decision, so a
         // member can no longer write entries mimicking system events.
