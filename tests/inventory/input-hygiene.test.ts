@@ -204,4 +204,56 @@ describe('text is bounded and clean', () => {
       });
     });
   });
+
+  it('bounds a cancellation reason as a note, and keeps it on the transfer', async () => {
+    // Follow-up F2 (docs/superpowers/plans/2026-10-16-optional-follow-ups.md
+    // §2). cancel_transfer checked only that its reason was not blank and wrote
+    // it into the append-only audit log's JSON, which no column constraint
+    // reaches, so C5 never covered it: any length, any character. The reason
+    // now lives in transfers.cancellation_reason under the note class (2,000
+    // characters; tab and newline allowed; controls, direction overrides and
+    // isolates refused), and the audit entry keeps it too.
+    await withRollback(async (client) => {
+      const userId = await seedMember(client);
+      await asUser(client, userId, async () => {
+        const unit = (await client.query(`select public.create_unit_of_measure('U-F2','Unit') as id`)).rows[0].id;
+        const item = (await client.query(
+          `select public.create_item('F2-Q','Item',null,null,$1,'quantity') as id`, [unit])).rows[0].id;
+        const site = (await client.query(
+          `select public.create_location(null,'site','Site F2','Africa/Johannesburg') as id`)).rows[0].id;
+        const lab = (await client.query(
+          `select public.create_location($1,'department','Lab F2') as id`, [site])).rows[0].id;
+        await client.query(`select public.record_movement($1,null,$2,50,'receipt','purchase',null,null,$3)`,
+          [item, site, randomUUID()]);
+        const dispatched = async () => (await client.query(
+          `select public.dispatch_transfer($1,$2,$3,5,'transfer',null,null,$4) as id`,
+          [item, site, lab, randomUUID()])).rows[0].id as string;
+        const cancel = (t: string, reason: string) =>
+          [`select public.cancel_transfer($1,$2,$3)`, [t, reason, randomUUID()]] as const;
+
+        // Accepted, and kept on the transfer: 2,000 characters, and a reason
+        // over several lines with a tab.
+        for (const reason of ['R'.repeat(2000), 'Wrong site\nresent next week\tref 12']) {
+          const t = await dispatched();
+          const [sql, params] = cancel(t, reason);
+          await client.query(sql, [...params]);
+          const kept = await asOwner(client, async () => (await client.query(
+            `select cancellation_reason from public.transfers where id = $1`, [t])).rows[0].cancellation_reason);
+          expect(kept === reason).toBe(true);
+        }
+
+        // Refused, naming the field.
+        for (const [label, reason, constraint] of [
+          ['2,001 characters', 'S'.repeat(2001), 'transfers_cancellation_reason_bounded'],
+          ['a right-to-left override', 'returned ‮denrut', 'transfers_cancellation_reason_clean'],
+          ['a control character', 'returned\u0007', 'transfers_cancellation_reason_clean'],
+        ]) {
+          const t = await dispatched();
+          const [sql, params] = cancel(t, reason);
+          const error = await expectRejection(client, sql, [...params]);
+          expect(`${label}: ${code(error)} ${error.message}`).toMatch(new RegExp(`^${label}: 23514 .*${constraint}`));
+        }
+      });
+    });
+  });
 });
