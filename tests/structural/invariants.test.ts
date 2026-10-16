@@ -46,6 +46,9 @@ const FUNCTION_READ_ONLY: Record<string, string> = {
   // grow with every transfer, so they were born function-read-only.
   transfers: 'list_transfers',
   transfer_discrepancies: 'list_transfer_discrepancies',
+  // Collaboration Part B (20261016120000): one row per recipient per event, so
+  // it grows without bound and was born function-read-only.
+  notifications: 'list_notifications',
 };
 
 describe('structural invariants', () => {
@@ -854,6 +857,7 @@ describe('structural invariants', () => {
         items: 'tests/inventory/items.test.ts',
         li: 'tests/inventory/ledger-integrity.test.ts',
         loc: 'tests/foundation/locations.test.ts',
+        nt: 'tests/collaboration/notifications.test.ts',
         mh: 'tests/inventory/movement-helpers.test.ts',
         mov: 'tests/inventory/movements.test.ts',
         orgs: 'tests/foundation/organisations.test.ts',
@@ -970,6 +974,18 @@ describe('structural invariants', () => {
         list_item_availability: [
           { test: "refuses another organisation's item or cursor exactly as absent ones", file: F.av },
         ],
+        // Collaboration Part B (20261016120000): a user's own notifications. The
+        // risk is another user's id handed in as a cursor or a target.
+        list_notifications: [
+          { test: "refuses another user's notification as a cursor exactly as an absent one", file: F.nt },
+        ],
+        mark_notification_read: [
+          {
+            test: "marks a notification read, harmlessly twice, and refuses another user's exactly as an absent one",
+            file: F.nt,
+          },
+        ],
+        notify: [{ notClientCallable: 'keeps the notification helpers away from every client role', file: F.nt }],
         list_stock_holdings: [
           { test: 'refuses a foreign location to list_stock_holdings, indistinguishably from an absent one', file: F.pag },
         ],
@@ -1029,6 +1045,13 @@ describe('structural invariants', () => {
         site_of: [{ test: 'refuses a location belonging to another organisation', file: F.ti }],
         site_timezone: [{ test: 'refuses a location belonging to another organisation', file: F.ti }],
         update_item: [{ test: "will not update another organisation's item", file: F.items }],
+        users_with_key_at: [
+          { notClientCallable: 'keeps the notification helpers away from every client role', file: F.nt },
+          {
+            test: "refuses another organisation's location to users_with_key_at exactly as an absent one",
+            file: F.nt,
+          },
+        ],
         validate_item_attributes: [{ notClientCallable: OTHER_INTERNAL, file: F.li }],
         // A pure function of its integer argument. Both halves of its behaviour
         // are covered in pagination.test.ts ("refuses a limit above the ceiling
