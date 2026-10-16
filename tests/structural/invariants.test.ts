@@ -861,6 +861,7 @@ describe('structural invariants', () => {
         perm: 'tests/foundation/permissions.test.ts',
         rc: 'tests/inventory/reason-codes.test.ts',
         rs: 'tests/inventory/reconciliation-scale.test.ts',
+        itr: 'tests/inventory/in-transit-reconciliation.test.ts',
         sc: 'tests/inventory/spec-conformance.test.ts',
         sl: 'tests/inventory/serial-lifecycle.test.ts',
         ti: 'tests/inventory/tenant-isolation.test.ts',
@@ -992,6 +993,11 @@ describe('structural invariants', () => {
         // A whole-organisation scan taking p_org_id.
         reconcile_holdings_full: [
           { notClientCallable: 'reconcile_holdings_full is not callable by any client role', file: F.rs },
+        ],
+        // Follow-up F1 (20261016100000): the same shape, over the in-transit
+        // location and the open transfers.
+        reconcile_in_transit: [
+          { notClientCallable: 'reconcile_in_transit is not callable by any client role', file: F.itr },
         ],
         record_movement: [{ test: "will not move stock at another organisation's location", file: F.mov }],
         // Task 8 C4 (20261014113000): takes a key and a kind, derives the
@@ -1161,12 +1167,19 @@ describe('structural invariants', () => {
       // Granting it to authenticated would restore BOTH the denial of service
       // (a full-ledger scan, measured at ~5s per 2M movements) and a
       // cross-tenant read, in one step. Asserted by test, not by this comment.
+      //
+      // reconcile_in_transit(p_org_id) (Follow-up F1, 20261016100000) joins it
+      // on the same argument: an owner-tier whole-organisation check,
+      // granted to no client role ("reconcile_in_transit is not callable by
+      // any client role", in-transit-reconciliation.test.ts). Called by a
+      // client it would read another organisation's stock in transit.
       const allowed = [
         'apply_holding_delta',
         'begin_owner_elevation',
         'is_elevated_for',
         'is_member_of',
         'reconcile_holdings_full',
+        'reconcile_in_transit',
       ];
       expect(rows.map((r) => r.proname)).toEqual(allowed);
     });

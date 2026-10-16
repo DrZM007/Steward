@@ -228,6 +228,23 @@ describe('reversal uniqueness under concurrency', () => {
       expect(rows[0].indisunique).toBe(true);
     });
   });
+
+  it('keeps one index on reverses_id, the unique one', async () => {
+    // Follow-up F3 (docs/superpowers/plans/2026-10-16-optional-follow-ups.md
+    // §3). stock_movements_reverses_idx had the same column and predicate as
+    // the unique index above and was never scanned (D2, 2026-10-12, §8.7.4).
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select c.relname as name, i.indisunique as uniq
+        from pg_index i
+        join pg_class c on c.oid = i.indexrelid
+        where i.indrelid = 'public.stock_movements'::regclass
+          and pg_get_indexdef(i.indexrelid) like '%(reverses_id)%'
+        order by 1
+      `);
+      expect(rows).toEqual([{ name: 'stock_movements_one_reversal_per_movement', uniq: true }]);
+    });
+  });
 });
 
 describe('conversion factors are append-only', () => {
