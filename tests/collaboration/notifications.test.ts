@@ -21,7 +21,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { pool, withRollback, asUser, asDefinerFor, expectRejection } from '../helpers/db';
-import { codeOf, newOrg, addMember, seedTwoSites } from '../helpers/collaboration';
+import { codeOf, newOrg, addMember, seedItem, seedTwoSites, receive } from '../helpers/collaboration';
 
 afterAll(async () => {
   await pool.end();
@@ -264,6 +264,113 @@ describe('reading notifications', () => {
         const error = await expectRejection(client, `select * from public.notifications`);
         expect(codeOf(error)).toBe('42501');
       });
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Part D (plan section 6): transfers tell the other end, for every transfer,
+// not only a request's (Q9).
+// ---------------------------------------------------------------------------
+
+async function typed(client: PoolClient, subjectId: string, type: string) {
+  const { rows } = await client.query(
+    `select recipient_user_id from public.notifications where subject_id = $1 and type = $2`,
+    [subjectId, type],
+  );
+  return rows.map((r) => r.recipient_user_id as string).sort();
+}
+
+describe('transfer notifications', () => {
+  it("tells the destination's receivers a transfer is on its way, and the dispatcher when it arrives", async () => {
+    await withRollback(async (client) => {
+      const { orgId, userId: admin } = await newOrg(client);
+      let p = { lab: '', pharmacy: '', fridge: '', clinic: '', ward: '', s1: '', s2: '' };
+      let item = '';
+      await asUser(client, admin, async () => {
+        p = await seedTwoSites(client, 'NT9');
+        item = await seedItem(client, 'NT9');
+        await receive(client, item, p.pharmacy, 5);
+      });
+      const dispatcher = await addMember(client, orgId, ['transfer_within_site'], p.pharmacy);
+      const clinicReceiver = await addMember(client, orgId, ['transfer_within_site'], p.clinic);
+      const clinicOther = await addMember(client, orgId, ['issue_stock'], p.clinic);
+      let transfer = '';
+      await asUser(client, dispatcher, async () => {
+        const { rows } = await client.query(
+          `select public.dispatch_transfer($1,$2,$3,5,'transfer',null,null,$4,null) as id`,
+          [item, p.pharmacy, p.clinic, randomUUID()],
+        );
+        transfer = rows[0].id;
+      });
+      const told = await typed(client, transfer, 'transfer_dispatched');
+      expect(told).toEqual([admin, clinicReceiver].sort());
+      expect(told).not.toContain(dispatcher);
+      expect(told).not.toContain(clinicOther);
+
+      await asUser(client, clinicReceiver, async () => {
+        await client.query(`select public.receive_transfer($1,5,$2)`, [transfer, randomUUID()]);
+      });
+      expect(await typed(client, transfer, 'transfer_received')).toEqual([dispatcher]);
+    });
+  });
+
+  it('does not notify twice for a replayed dispatch or receipt', async () => {
+    await withRollback(async (client) => {
+      const { orgId, userId: admin } = await newOrg(client);
+      let p = { lab: '', pharmacy: '', fridge: '', clinic: '', ward: '', s1: '', s2: '' };
+      let item = '';
+      await asUser(client, admin, async () => {
+        p = await seedTwoSites(client, 'NT10');
+        item = await seedItem(client, 'NT10');
+        await receive(client, item, p.pharmacy, 5);
+      });
+      const receiver = await addMember(client, orgId, ['transfer_within_site'], p.clinic);
+      const dispatchKey = randomUUID();
+      const receiptKey = randomUUID();
+      let transfer = '';
+      await asUser(client, admin, async () => {
+        for (let i = 0; i < 2; i += 1) {
+          const { rows } = await client.query(
+            `select public.dispatch_transfer($1,$2,$3,5,'transfer',null,null,$4,null) as id`,
+            [item, p.pharmacy, p.clinic, dispatchKey],
+          );
+          transfer = rows[0].id;
+        }
+      });
+      await asUser(client, receiver, async () => {
+        for (let i = 0; i < 2; i += 1) {
+          await client.query(`select public.receive_transfer($1,5,$2)`, [transfer, receiptKey]);
+        }
+      });
+      expect(await typed(client, transfer, 'transfer_dispatched')).toEqual([receiver]);
+      expect(await typed(client, transfer, 'transfer_received')).toEqual([admin]);
+    });
+  });
+
+  it('addresses a cross-site transfer to holders of transfer_between_sites at the destination', async () => {
+    await withRollback(async (client) => {
+      const { orgId, userId: admin } = await newOrg(client);
+      let p = { lab: '', pharmacy: '', fridge: '', clinic: '', ward: '', s1: '', s2: '' };
+      let item = '';
+      await asUser(client, admin, async () => {
+        p = await seedTwoSites(client, 'NT11');
+        item = await seedItem(client, 'NT11');
+        await receive(client, item, p.pharmacy, 5);
+      });
+      const withinOnly = await addMember(client, orgId, ['transfer_within_site'], p.ward);
+      const between = await addMember(client, orgId, ['transfer_between_sites'], p.s2);
+      let transfer = '';
+      await asUser(client, admin, async () => {
+        const { rows } = await client.query(
+          `select public.dispatch_transfer($1,$2,$3,5,'transfer',null,null,$4,null) as id`,
+          [item, p.pharmacy, p.ward, randomUUID()],
+        );
+        transfer = rows[0].id;
+      });
+      const told = await typed(client, transfer, 'transfer_dispatched');
+      expect(told).toEqual([between]);
+      expect(told).not.toContain(withinOnly);
     });
   });
 });
