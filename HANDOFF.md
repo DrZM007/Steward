@@ -7,7 +7,63 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-15 19:25 SAST — The read-path plan tests built and verified
+## START HERE — 2026-10-16 SAST — Pushed; three optional follow-ups planned
+
+Session: "Steward — Part 5: short-circuit measurement, then the pharmacy fit-gap", continuing from its
+own 2026-10-15 19:25 entry below. Not a handoff: the running record.
+
+### 1. Where things stand
+
+**Everything through `4c78e8b` is pushed** (the author: "Push the six local commits from c7641a9,
+after the secrets scan with a positive control. keep going after"). Then, on "keep going", the three
+optional follow-ups carried since the 2026-10-15 09:15 entry were planned:
+`docs/superpowers/plans/2026-10-16-optional-follow-ups.md`, **awaiting the author** (Q1–Q3). Nothing
+built. The pharmacy fit-gap still waits for the stock list.
+
+State, verified by commands run at the time of this entry:
+
+- Branch `master`. **Pushed** `80e4689..4c78e8b` (six commits); `git ls-remote` showed the remote at
+  `4c78e8b`, equal to HEAD. This entry's docs commit is local (ask).
+- Before the push: the secrets scan over `80e4689..HEAD` (12 files, 1,652 added lines) found nothing,
+  and its positive control caught both planted items (a connection string with a password, and the
+  live password itself, matched without printing it); `.env` ignored, untracked and outside the
+  range; the repository answered 404 to an anonymous request against a public control's 200.
+- 80 migrations; 446 tests across 38 files, as at 19:25. No SQL or test changed since.
+
+### 2. The follow-ups plan, in brief
+
+- **F1** an internal `steward_private.reconcile_in_transit(p_org_id)`: in-transit holdings per
+  placement against the outstanding total of open transfers; the check D1 slipped past. Positive
+  control on real data: the eight D1 transfers committed in the concurrency organisation.
+- **F2** `cancel_transfer`'s reason is checked only for blankness and lands in the audit JSON; C5
+  never covered it. (a) a `transfers.cancellation_reason` column under C5's Note rules (recommended)
+  or (b) a check in the function.
+- **F3** drop `stock_movements_reverses_idx` (a duplicate of `one_reversal_per_movement`, never
+  scanned) inside F1's migration, or leave it.
+
+### 3. Decisions, each with its reason
+
+- **Planned, not built** (the standing plan-first rule): "keep going" carried no approval for these.
+- **F1 internal, not client-callable** (mine, recommended): it mirrors `reconcile_holdings_full` and
+  answers the integrity question without a new client surface.
+- **The harness port onto the shared helper not proposed** (mine): it works and the in-suite tests now
+  carry the check; worth doing when the harness next changes.
+
+### 4. Open questions and decisions awaiting the author
+
+1. **The follow-ups plan, Q1–Q3.**
+2. **Push** this entry's docs commit, now or with the follow-ups.
+3. The pharmacy stock list, as before.
+4. Unchanged: the product name, duplicate Observation 82, Observations 121 and 122.
+
+### 5. Files
+
+- `docs/superpowers/plans/2026-10-16-optional-follow-ups.md` (new), this file.
+- Scratch: `secrets-scan.cjs` (this session's scratchpad), reusable for the next push.
+
+---
+
+## 2026-10-15 19:25 SAST — The read-path plan tests built and verified
 
 Session: "Steward — Part 5: short-circuit measurement, then the pharmacy fit-gap", continuing from its
 own 18:40 entry below. Not a handoff: the running record. Read this entry, then
@@ -2477,7 +2533,8 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-15 19:25 (dated entry: the read-path plan tests built and verified). Header kept in
+**Handoff updated:** 2026-10-16 (dated entry: pushed through `4c78e8b`; three optional follow-ups
+planned, awaiting the author). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -2707,8 +2764,11 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     reads regressed); remedy A (§8–9, `5c6e60a`) took it back out of the policies, measured.
 35. **Read-path plan tests** — `docs/superpowers/plans/2026-10-15-read-path-plan-tests.md`. Plan
     shape for every visibility-filtered read and every kind of reader, inside the suite; the
-    `.claude/` test exclusion; the harness-before-push rule for performance changes. Approved
-    2026-10-15.
+    `.claude/` test exclusion; the harness-before-push rule for performance changes. Approved and
+    built 2026-10-15 (§7 records five deviations).
+36. **Optional follow-ups** — `docs/superpowers/plans/2026-10-16-optional-follow-ups.md`. F1 an
+    internal in-transit reconciliation, F2 the unbounded cancellation reason, F3 the duplicate
+    `stock_movements_reverses_idx`. Awaiting the author.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -3102,7 +3162,9 @@ reasoning behind the remaining items.
 index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
 2026-10-14):
 
-1. **The pharmacy fit-gap** when the author's stock list arrives. A standing in-transit reconciliation function is still worth
+1. **The optional follow-ups** once the author answers
+   (`docs/superpowers/plans/2026-10-16-optional-follow-ups.md`), and **the pharmacy fit-gap** when the
+   author's stock list arrives. A standing in-transit reconciliation function is still worth
    considering: D1's reproductions showed transfer records can disagree with the ledger while
    `reconcile_holdings` stays clean.
 2. **Optional, each its own plan:** the remaining follow-ups in §8.7 of
