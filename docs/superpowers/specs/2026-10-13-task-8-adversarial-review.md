@@ -301,7 +301,10 @@ effect, clean invariants, and stable replays.
   D1's reproductions disagree with their ledger legs, 7 units each left in transit) and the D1
   test's organisation `…71f8` (one transfer from the red run, before the fix, shows 6 received
   against 3 in the ledger). The ledger is append-only, so these stay; any future transfer
-  reconciliation should expect them.
+  reconciliation should expect them. **It does** (2026-10-16, Follow-up F1, `20261016100000`):
+  `steward_private.reconcile_in_transit` reports the concurrency organisation's eight placements,
+  7 units in transit each, four with 4 outstanding (a receipt counted twice) and four with none
+  (closed with no leg), and its test holds that as a positive control on real data.
 
 ## Assessment
 

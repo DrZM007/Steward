@@ -3,7 +3,9 @@
 **Created by Dr Ziyaad Moolla.** Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
-**Status:** written 2026-10-16, **awaiting the author**. Nothing built.
+**Status:** **approved 2026-10-16** as recommended (the author: "F1 internal in-transit
+reconciliation, F2 option (a) a cancellation_reason column, F3 drop the duplicate index inside F1's
+migration. Build them."); **built** (§7).
 **Date:** 2026-10-16
 **Source:** the optional items carried in `HANDOFF.md` since the 2026-10-15 09:15 entry (§7.3), on the
 author's "keep going" after the push. Every claim below was read from the migrations, the review and
@@ -108,6 +110,35 @@ needed (the standing rule applies to changes made for performance).
 - **Q1. F1, the in-transit reconciliation**, internal (recommended).
 - **Q2. F2, the cancellation reason**: (a) a column (recommended) or (b) a check in the function.
 - **Q3. F3, the duplicate index**: drop it with F1 (recommended) or leave it.
+
+## 7. Built, 2026-10-16
+
+All three as recommended, each test-first.
+
+- **F2** `4c1cd93`, migration `20261016090000_cancellation_reason.sql`: `transfers.cancellation_reason`
+  with `transfers_cancellation_reason_bounded` and `_clean` (the rule copied from
+  `transfer_discrepancies_reason_clean`, checked against it by the generator); `cancel_transfer`
+  generated from the live definition with two anchored edits. The test in `input-hygiene.test.ts`
+  was red because the column did not exist; green: 2,000 characters and a multi-line reason with a
+  tab kept on the transfer, 2,001 characters, a right-to-left override and a control character
+  refused with 23514 naming the field.
+- **F1 and F3** `fc1e561`, migration `20261016100000_in_transit_reconciliation.sql`:
+  `steward_private.reconcile_in_transit(p_org_id)` (a `union all` of holdings and outstanding
+  quantities grouped by placement, so nulls group together without a full join on
+  `is not distinct from`), granted to no client role; the duplicate index dropped. New file
+  `in-transit-reconciliation.test.ts` (4 tests), a catalogue test in `integrity.test.ts`, and both
+  gates (the scope map and the organisation-parameter exceptions) naming the new function; all red
+  first.
+
+**Verified**: the full suite 452/452 across 39 files (1,703 s); structural 64/64; the cross-tenant
+probe exit 0 (12 internal functions now, 0 findings).
+
+**One correction to this plan's text.** §1 expected the concurrency organisation's eight D1
+transfers to show "7 units each". They do, but as 7 units **in transit** each, not 7 units of
+difference: four counted a 3-unit receipt as 6 (7 in transit, 4 outstanding, a difference of 3) and
+four were closed with no leg (7 in transit, nothing outstanding). The first version of the
+real-data test asserted a total difference of at least 56 and failed; the data was read, found to
+match the review's account, and the test now pins the eight placements' shape.
 
 ---
 

@@ -7,7 +7,75 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
-## START HERE — 2026-10-16 SAST — Pushed; three optional follow-ups planned
+## START HERE — 2026-10-16 10:00 SAST — The three optional follow-ups built and verified
+
+Session: "Steward — Part 5: short-circuit measurement, then the pharmacy fit-gap", continuing from its
+own entry below. Not a handoff: the running record. Read this entry, then
+`docs/superpowers/plans/2026-10-16-optional-follow-ups.md` §7.
+
+### 1. Where things stand
+
+**F1, F2 and F3 are built**, each test-first, on the author's "Approve the follow-ups plan as
+recommended ... Build them." Nothing from the core plan, Task 8 or the follow-ups remains open. The
+pharmacy fit-gap still waits for the stock list.
+
+State, verified by commands run at the time of this entry:
+
+- Branch `master`. Local, not pushed: `4bf427c` (the plan), `4c1cd93` (F2), `fc1e561` (F1, F3) and
+  this entry's docs commit. Origin is at `4c78e8b` (ask).
+- **Migrations: 82 live and 82 files**, the newest `20261016100000`. Database 25 MB.
+- **Full suite 452/452 across 39 files** (1,703 s); structural 64/64; `npm run probe` exit 0 (37
+  client-callable definer functions, 12 internal now, 102 slots, 15 tables, 0 findings, planted
+  leaks caught).
+- Nothing is running.
+
+### 2. What this stretch did
+
+1. **F2** (`4c1cd93`, `20261016090000`): `transfers.cancellation_reason` under C5's note class
+   (`_bounded`, `_clean`, the rule copied from `transfer_discrepancies_reason_clean` and checked by
+   the generator against the live constraint); `cancel_transfer` from its live definition with two
+   anchored edits. Test in `input-hygiene.test.ts`, red (no column), then green.
+2. **F1 and F3** (`fc1e561`, `20261016100000`): `steward_private.reconcile_in_transit(p_org_id)`,
+   internal; `stock_movements_reverses_idx` dropped. New `in-transit-reconciliation.test.ts`, a
+   catalogue test in `integrity.test.ts`, and both gates naming the function; all red first.
+3. Full suite, probe; the plan's §7, the review's committed-data note, README (82 migrations, 452
+   tests), the project record, memory.
+
+Things that went wrong: the first real-data assertion expected a total difference of 56 from the
+review's "7 units each left in transit"; the function said 40. The data was read before anything was
+changed: 7 units are in transit on each of the eight placements, four with 4 outstanding and four
+with none, so the review was right and the assertion wrong. The test now pins that shape
+(Observation 139). The generator's first comparison of the note rule unescaped the `\u` sequences,
+which the live constraint keeps as written; fixed before anything was written.
+
+### 3. Decisions, each with its reason
+
+- **All three as recommended** (the author).
+- **A `union all` grouped by placement rather than a full outer join** (mine): nulls group together
+  under GROUP BY, so no join on `is not distinct from` is needed.
+- **The positive control pinned to the data's shape** (mine): only this test reads the concurrency
+  organisation, and its data is the axis D harness's, which nothing in the suite writes to.
+
+### 4. Open questions and decisions awaiting the author
+
+1. **Push** `4bf427c`..this entry's docs commit (secrets scan first).
+2. The pharmacy stock list, as before.
+3. Unchanged: the product name, duplicate Observation 82, Observations 121 and 122.
+
+### 5. Files
+
+- Migrations `20261016090000_cancellation_reason.sql`, `20261016100000_in_transit_reconciliation.sql`.
+- Tests: `in-transit-reconciliation.test.ts` (new), `input-hygiene.test.ts`, `integrity.test.ts`,
+  `invariants.test.ts`.
+- Docs: the follow-ups plan (status, §7), the Task 8 review, `README.md`, this file.
+
+### 6. Memory and docs updated
+
+Memory: `steward-project.md`. Skill observation 139.
+
+---
+
+## 2026-10-16 SAST — Pushed; three optional follow-ups planned
 
 Session: "Steward — Part 5: short-circuit measurement, then the pharmacy fit-gap", continuing from its
 own 2026-10-15 19:25 entry below. Not a handoff: the running record.
@@ -2502,7 +2570,7 @@ then, the same day, the low findings fixed (C4, C5, B2, A6) and **axis E measure
 (`docs/superpowers/plans/2026-10-14-axis-e-volume.md` §8), and its remedies R1–R4 built and
 measured (`2026-10-14-axis-e-remedies.md` §7), and on 2026-10-15 the organisation-wide short circuit
 (`2026-10-15-org-wide-short-circuit.md`). **Task 8 is complete.**
-**80 migrations**, **38 test files, 446 tests**, all passing 2026-10-15.
+**82 migrations**, **39 test files, 452 tests**, all passing 2026-10-16.
 
 Remaining in the core plan: nothing from Task 8. Axis E's residual (an organisation-wide viewer
 building the whole visible set) was short-circuited on 2026-10-15 in the list functions; in the
@@ -2533,8 +2601,8 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-16 (dated entry: pushed through `4c78e8b`; three optional follow-ups
-planned, awaiting the author). Header kept in
+**Handoff updated:** 2026-10-16 10:00 (dated entry: the three optional follow-ups built and
+verified). Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
 > **Pushed on 2026-09-02**, on the author's instruction, after the scan below. The remote
@@ -2768,7 +2836,7 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     built 2026-10-15 (§7 records five deviations).
 36. **Optional follow-ups** — `docs/superpowers/plans/2026-10-16-optional-follow-ups.md`. F1 an
     internal in-transit reconciliation, F2 the unbounded cancellation reason, F3 the duplicate
-    `stock_movements_reverses_idx`. Awaiting the author.
+    `stock_movements_reverses_idx`. Approved and built 2026-10-16 (`4c1cd93`, `fc1e561`; §7).
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -2832,8 +2900,8 @@ future non-bypassing role.
   rounds, then D2 pagination, D4, D6, the D8 gate, C4, the tracking-mode trigger fix, Task 6
   (transfers), Task 7 (structural gates) and Task 8 (every fix and decision, the low findings,
   and the axis E measurement and remedies, and the organisation-wide short circuit with its
-  remedy, and the read-path plan tests).** 80 migrations applied (live and folder agree, 2026-10-15), 446 tests across 38 files,
-  passing 2026-10-15.
+  remedy, the read-path plan tests, and the optional follow-ups F1–F3).** 82 migrations applied
+  (live and folder agree, 2026-10-16), 452 tests across 39 files, passing 2026-10-16.
   The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
@@ -2879,7 +2947,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **446 tests across 38 files, roughly 30 minutes**:
+**Test suite:** `npm test` → `vitest run`. **452 tests across 39 files, roughly 30 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -3162,16 +3230,13 @@ reasoning behind the remaining items.
 index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
 2026-10-14):
 
-1. **The optional follow-ups** once the author answers
-   (`docs/superpowers/plans/2026-10-16-optional-follow-ups.md`), and **the pharmacy fit-gap** when the
-   author's stock list arrives. A standing in-transit reconciliation function is still worth
-   considering: D1's reproductions showed transfer records can disagree with the ledger while
-   `reconcile_holdings` stays clean.
+1. **The pharmacy fit-gap** when the author's stock list arrives. (The standing in-transit
+   reconciliation is built: `steward_private.reconcile_in_transit`, 2026-10-16.)
 2. **Optional, each its own plan:** the remaining follow-ups in §8.7 of
    `docs/superpowers/plans/2026-10-12-d2-index-selection-measurement.md`. Two of them, the
    location-history indexes and pinning the list functions to custom plans, were built as R2 and
-   R3 of the axis E remedies (2026-10-14); dropping the duplicate `stock_movements_reverses_idx`
-   remains.
+   R3 of the axis E remedies (2026-10-14), and the duplicate `stock_movements_reverses_idx` was
+   dropped on 2026-10-16 (Follow-up F3). None remains.
 3. **Reserved: D8's ceremony deletion**, only as part of a verified migration squash once the
    Pro upgrade allows a fresh replay.
 
