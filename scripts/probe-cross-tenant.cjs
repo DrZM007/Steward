@@ -124,6 +124,20 @@ const TEMPLATES = {
   'steward_private.site_timezone': [[E('dept')]],
   'public.update_item': [[E('itemQty'), 'Renamed', null, null, 'quantity', null, E('category')]],
   'public.write_off_transfer': [[E('transfer'), E('rcDiscarded'), E('cgid')]],
+  // Collaboration stage (20261016110000-20261016150000).
+  'public.list_item_availability': [[E('itemQty'), E('dept'), 50]],
+  'public.list_notifications': [[false, E('notification'), 50]],
+  'public.mark_notification_read': [[E('notification')]],
+  'public.raise_request': [[E('itemQty'), E('dept'), E('site2'), 1, null, E('cgid')]],
+  'public.approve_request': [[E('request'), 1]],
+  'public.decline_request': [[E('request'), 'probe']],
+  'public.cancel_request': [[E('request'), 'probe']],
+  'public.fulfil_request': [
+    [E('requestApproved'), E('site2'), 1, null, null, null, E('cgid')],
+    [E('requestBatch'), E('site'), 1, null, E('batch'), null, E('cgid')],
+    [E('requestSerial'), E('site'), 1, null, null, E('serial'), E('cgid')],
+  ],
+  'public.list_requests': [[null, false, E('request'), 50]],
   // The positive controls, created inside the transaction (CONTROLS below).
   'public.t8_probe_leaky_read': [[E('itemQty')]],
   'public.t8_probe_leaky_oracle': [[E('itemQty')]],
@@ -510,6 +524,21 @@ async function seedOrg(q, asOwner, asUser, tag) {
   o.transferShort = await dispatch();
   await q(`select public.receive_transfer($1, 2, $2, 'probe shortfall')`, [o.transferShort, randomUUID()]);
 
+  // Requests (collaboration stage): one still requested, and three approved to
+  // be fulfilled, by quantity, by named batch and by named serial. Neither end
+  // may contain the other, so a request supplied by a site goes to the other.
+  const raise = (item, requesting, supplying) => one(
+    'select public.raise_request($1, $2, $3, 1, null, $4) as id', [item, requesting, supplying, randomUUID()]);
+  const approved = async (item, requesting, supplying) => {
+    const id = await raise(item, requesting, supplying);
+    await q('select public.approve_request($1, 1)', [id]);
+    return id;
+  };
+  o.request = await raise(o.itemQty, o.dept, o.site2);
+  o.requestApproved = await approved(o.itemQty, o.dept, o.site2);
+  o.requestBatch = await approved(o.itemBatch, o.site2, o.site);
+  o.requestSerial = await approved(o.itemSerial, o.site2, o.site);
+
   await asOwner();
   const pick = async (sql, params, what) => {
     const { rows } = await q(sql, params);
@@ -530,6 +559,11 @@ async function seedOrg(q, asOwner, asUser, tag) {
            values ($1, $2, 'probe', now() + interval '1 hour')`, [o.org, randomUUID()]);
   await q(`insert into public.stock_ledger_snapshots (org_id, location_id, item_id, balance, through_seq)
            values ($1, $2, $3, 20, $4)`, [o.org, o.site, o.itemQty, o.seq]);
+  // A notification for the probing member: they raised every request above, so
+  // notify dropped them as the actor and none was written to them.
+  o.notification = (await q(
+    `insert into public.notifications (org_id, recipient_user_id, type, subject_table, subject_id)
+     values ($1, $2, 'request_raised', 'requests', $3) returning id`, [o.org, o.user, o.request])).rows[0].id;
   return o;
 }
 
