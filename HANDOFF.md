@@ -7,6 +7,28 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
+## 2026-10-17 18:00 SAST — Part 6: the collaboration stage pushed
+
+Session: "Steward — Part 6: the pharmacy fit-gap", continuing from its own 09:00 entry below. Not a
+handoff: the running record.
+
+**Pushed `63094ae..523ceb1`** (nine commits, `96c9223` to `523ceb1`) on the author's "Push the nine
+local commits from 96c9223, after the secrets scan with a positive control." Verified by commands run
+at the time:
+
+- The secrets scan over `63094ae..HEAD` (16 files, 4,879 added lines) found nothing, and its positive
+  control caught both planted items (a connection string with a password, and the live password,
+  matched without printing it). Script: Part 5's `secrets-scan.cjs`, read before it was run.
+- `.env` ignored (`.gitignore:3`), untracked, outside the range; the repository answered 404 to an
+  anonymous request against a public control's 200.
+- `git ls-remote` shows the remote at `523ceb1`, equal to HEAD.
+- This entry's docs commit is **local** (ask).
+
+Open, as in the 09:00 entry's §7: the pharmacy stock list; the `asDefinerFor` follow-up; the plan's
+§11 items; Part 5B's blockers; the weekly skill review from 2026-10-19.
+
+---
+
 ## 2026-10-17 09:00 SAST — Part 6: the collaboration stage built
 
 Session: "Steward — Part 6: the pharmacy fit-gap", continuing from its own 14:30 entry below. Not a
