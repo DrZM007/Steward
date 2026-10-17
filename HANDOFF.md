@@ -7,6 +7,63 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
+## 2026-10-17 23:15 SAST — Part 6: the administration surface planned; an audit gap found
+
+Session: "Steward — Part 6: the pharmacy fit-gap", continuing from its own 18:00 entry below. Not a
+handoff: the running record. Read this entry, then
+`docs/superpowers/plans/2026-10-17-administration-surface.md`.
+
+### 1. Where things stand
+
+On "continue working on steward", with the stock list still awaited, the next gap was chosen and
+**planned, not built**: the administration surface (roles, places, organisation settings, catalogue
+upkeep, members), awaiting the author (its §12, Q1–Q10). Reading the live functions for it found **an
+audit gap**: `assign_role` and `create_location` write no audit entry, and the audit log on
+`steward-dev` holds none for either. It is Phase 0 of the plan, to ship alone with a gate that every
+client-callable writing function audits (or delegates to one that does).
+
+- Branch `master`, 1 commit ahead of origin (`0b993fe`, the push record) plus this entry's docs
+  commit; origin at `523ceb1`. Nothing in SQL or tests changed. Nothing is running.
+
+### 2. Decisions, each with its reason
+
+- **Administration before the module framework or stage 1b** (mine): nothing an organisation needs to
+  configure itself exists as a client function, the fit-gap and any interface depend on it, and its
+  rules (escalation, lock-out, audit) belong in the database. The module framework waits for a real
+  module requirement, which the stock list may supply (cold chain).
+- **The audit gap as a Phase 0 shipped alone** (mine): an unrecorded privilege change is an
+  accountability defect in a security-relevant function; the standing rule ships those alone.
+- **Moving a place left out** (recommended, Q6): it silently changes who can see a subtree.
+- **Invitations and session termination left to the interface stage** (recommended, Q8): they need
+  Supabase Auth's administrative API and the service role key, which belong in a server function.
+
+### 3. Facts the plan rests on (read live, 2026-10-17)
+
+- Of 28 client-callable definer functions that write, only `assign_role` and `create_location` neither
+  audit nor delegate to a function that does; `record_movement` and `issue_stock_fefo` audit through
+  `record_movement_impl`, `reverse_movement` through `public.record_movement`; the notification marks
+  are unaudited by design.
+- Roles, role assignments, memberships, organisations and locations are readable by members through
+  org-scoped policies, so the plan needs no list functions.
+- `locations_block_deactivation` already refuses children (23503), stock and open transfers (55000);
+  `locations_reparent` maintains paths; `protect_system_reason_codes` guards system codes;
+  `resolve_reason_code` reads `is_active`.
+
+### 4. Open questions and decisions awaiting the author
+
+1. **The administration plan, Q1–Q10**, Phase 0 first and alone.
+2. Push `0b993fe` and this entry's docs commit (secrets scan first).
+3. Unchanged: the stock list and the pharmacy questions; the `asDefinerFor` follow-up (it lives in
+   `tests/helpers/db.ts`, which Part 5B intends to touch: check with Part 5B first); the collaboration
+   plan's §11; Part 5B's blockers; the weekly skill review from 2026-10-19.
+
+### 5. Files
+
+- `docs/superpowers/plans/2026-10-17-administration-surface.md` (new); this file (this entry, §5
+  document 39, §13).
+
+---
+
 ## 2026-10-17 18:00 SAST — Part 6: the collaboration stage pushed
 
 Session: "Steward — Part 6: the pharmacy fit-gap", continuing from its own 09:00 entry below. Not a
@@ -3506,6 +3563,11 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     fulfilment by dispatch through a shared `dispatch_transfer_impl`), Part D transfer notifications.
     Eleven decisions for the author (§10), approved as recommended 2026-10-16; **built** 2026-10-16/17
     (§12: seven deviations, each with its reason).
+39. **Administration surface plan** — `docs/superpowers/plans/2026-10-17-administration-surface.md`.
+    Phase 0 the audit gap (`assign_role` and `create_location` write no audit entry) with an
+    audit-completeness gate, shipped alone; then roles and assignments with a lock-out guard, places
+    (rename, privacy, deactivate, reactivate), organisation settings and catalogue upkeep, member
+    deactivation. Ten decisions for the author. **Awaiting approval; nothing built.**
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -3904,8 +3966,10 @@ reasoning behind the remaining items.
 index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
 2026-10-14):
 
-0. **The collaboration stage** is built in the database (2026-10-16/17, its plan's §12); local
-   commits await a push on the author's word.
+0. **The administration surface**, once the author answers
+   `docs/superpowers/plans/2026-10-17-administration-surface.md` §12; its Phase 0 (the audit gap in
+   `assign_role` and `create_location`) ships alone first. (The collaboration stage is built and
+   pushed, 2026-10-17.)
 1. **The pharmacy fit-gap** when the author's stock list arrives, starting from
    `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md` (its §5 is the reading
    procedure). (The standing in-transit reconciliation is built:
