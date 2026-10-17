@@ -1490,6 +1490,56 @@ describe('structural invariants', () => {
     });
   });
 
+  it('records an audit entry in every client function that writes', async () => {
+    // Administration plan Phase 0 (20261017090000). Design 6.10: who did what,
+    // to which record, in the same transaction as the change. assign_role and
+    // create_location wrote no audit entry, so a role assignment, a privilege
+    // change, left no trail; nothing checked. Every volatile client-callable
+    // definer function must now call write_audit itself or delegate to a
+    // function that does, or be an argued exception. Read from the function
+    // bodies; one function serves the gate, its coverage floor and its
+    // negative control.
+    // begin_owner_elevation writes its entry directly: the owner is not a member,
+    // and write_audit derives the organisation from membership.
+    const AUDITS =
+      /steward_private\.write_audit\(|steward_private\.record_movement_impl\(|public\.record_movement\(|insert into public\.audit_log/;
+    const EXCEPTIONS: Record<string, string> = {
+      // Reading a notice is not an act on the organisation's records
+      // (collaboration plan section 4.2); auditing it would double every entry.
+      mark_notification_read: 'marks one of the caller\'s own notifications read',
+      mark_all_notifications_read: 'marks the caller\'s own notifications read',
+    };
+    await withRollback(async (client) => {
+      const check = async () => {
+        const { rows } = await client.query(`
+          select p.proname, pg_get_functiondef(p.oid) as def
+          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'public' and p.prokind = 'f' and p.prosecdef and p.provolatile = 'v'
+            and has_function_privilege('authenticated', p.oid, 'execute')
+            and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+          order by 1`);
+        const unaudited = (rows as Array<{ proname: string; def: string }>)
+          .filter((r) => !AUDITS.test(r.def.slice(Math.max(0, r.def.indexOf('AS $function$')))))
+          .filter((r) => !(r.proname in EXCEPTIONS))
+          .map((r) => r.proname);
+        return { names: rows.map((r) => r.proname as string), unaudited };
+      };
+      const { names, unaudited } = await check();
+      expect(names.length).toBeGreaterThanOrEqual(25); // 31 on 2026-10-17
+      // An exception must stay real: still a volatile client function.
+      expect(Object.keys(EXCEPTIONS).filter((e) => !names.includes(e))).toEqual([]);
+      expect(unaudited).toEqual([]);
+
+      // Negative control: a client function that writes and records nothing.
+      await client.query(`
+        create function public.t9_unaudited_probe() returns void
+        language sql volatile security definer set search_path = ''
+        as $fn$ update public.organisations set name = name where false $fn$`);
+      await client.query('grant execute on function public.t9_unaudited_probe() to authenticated');
+      expect((await check()).unaudited).toEqual(['t9_unaudited_probe']);
+    });
+  });
+
   it('evaluates constant-argument helper calls once per query in policies and visibility helpers', async () => {
     // Axis E remedy R1. A helper call written bare in a policy or a query runs
     // once per row: visible_location_ids() ran detail_org_wide() and
