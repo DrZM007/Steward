@@ -7,6 +7,112 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
+## 2026-10-17 09:00 SAST — Part 6: the collaboration stage built
+
+Session: "Steward — Part 6: the pharmacy fit-gap", continuing from its own 14:30 entry below. Not a
+handoff: the running record. Read this entry, then
+`docs/superpowers/plans/2026-10-16-collaboration-stage.md` §12.
+
+### 1. Where things stand
+
+**The collaboration stage is built in the database**, on the author's "Approve the collaboration
+stage plan Q1-Q11 as recommended. Build it in the order A, B, C, D, test-first, one migration and
+commit per phase. Do not push." Everything is committed locally; **nothing is pushed**.
+
+State, verified by commands run at the time of this entry:
+
+- Branch `master`, **8 commits ahead of origin** (`63094ae`): `96c9223` (fit-gap preparation),
+  `2ccf6aa` (the plan), `146b80b` (Part A), `52b23ee` (Part B), `f51934d` (Part C), `97f7c43`
+  (Part D), `0c3bbfa` (read-path plans), `c14f7dc` (probe), plus this entry's docs commit.
+- **Migrations: 87 live and 87 files**, newest `20261016150000_transfer_notifications.sql`.
+  Database 26 MB.
+- **Full suite 508/508 across 42 files** (2,182 s, 2026-10-17 about 08:45); structural 64/64;
+  read-path plans 7/7; `npm run probe`: 46 client-callable definer functions, 15 internal, 128
+  slots pass, 0 findings, every planted leak caught (run before the suite, never alongside it).
+- Nothing is running.
+
+### 2. What was built
+
+- **Part A** (`20261016110000`): `list_item_availability` (bands `in_stock`/`none`, private places,
+  expired batches and in-transit stock excluded, excluded-category items answer as unknown) and the
+  internal `steward_private.visible_locations_for_key`.
+- **Part B** (`20261016120000`): `notification_type` enum, `notifications` (function-read-only,
+  recipient keyed to `memberships (org_id, user_id)`), internal `notify` and `users_with_key_at`,
+  and `list_notifications`, `count_unread_notifications`, `mark_notification_read`,
+  `mark_all_notifications_read`.
+- **Part C** (`20261016130000`, `20261016140000`, one commit): `requests` with six states tied to
+  their fields by one CHECK, `transfers.request_id`, `refuse_foreign_key_use` taught the `request`
+  kind; `raise_request`, `approve_request`, `decline_request`, `cancel_request`, `fulfil_request`,
+  `list_requests`; `cancel_transfer` reopening a request's remainder.
+- **Part D** (`20261016150000`): `dispatch_transfer` notifies the destination's key holders,
+  `receive_transfer` the dispatcher.
+- Every replaced function generated from its live definition with counted edits
+  (`gen-live.cjs` in this session's scratchpad: each edit must match exactly once or nothing is
+  written); every changed comment extended, not replaced.
+
+### 3. Decisions, each with its reason
+
+The plan's §12 holds the seven deviations; in brief: `fulfil_request` calls `dispatch_transfer`
+instead of an extracted `dispatch_transfer_impl` (one implementation without rewriting a
+security-critical body); the helper is `visible_locations_for_key` (the `visible_` prefix puts it
+under the once-per-query gate); Part C's two migrations share a commit (the read-only-table gate needs
+`list_requests` once `requests` exists); the notification recipient carries a tenant key; a request
+cancellation notifies both sides; decline and cancel are idempotent on the same reason; the
+read-path additions came after Part D. Also mine: a **negative control for the new reads** (dropping
+the copied request indexes must make the walk check fire), added after the first read-path run passed
+without one; the author paused the session at that point ("pause", then "keep going").
+
+### 4. Things that went wrong
+
+- Red runs through `asDefinerFor` reported "current transaction is aborted" instead of the missing
+  function: its cleanup `set local role` fails on an aborted transaction and masks the first error
+  (`asUser` tolerates this; `asDefinerFor` does not). The causes were confirmed from the other tests'
+  messages. A small fix to the helper is a follow-up, not done.
+- Two `cd` calls in Bash moved the session's working directory; absolute paths since.
+
+### 5. Minor details
+
+- `fulfil_request`'s first transfer carries the client key itself and later ones
+  `md5(key || ':fulfil:' || n)::uuid`; a replay is found through the first and its siblings
+  recomputed for `n` up to the request's transfer count.
+- The concurrency test uses the sentinel organisation `00000000-0000-4000-8000-00000000c011` (user
+  `...c012`): committed data, cleared of holdings, transfers and requests before each run; its ledger
+  rows accumulate, as the transfer race's do.
+- Notifications use `now()`, so several written in one transaction share a timestamp and the keyset
+  falls back to the id.
+- The probe seed raises four requests per organisation and inserts one notification for the probing
+  member as the owner (it raised everything, so `notify` wrote it nothing).
+
+### 6. The author's words that matter
+
+"Approve the collaboration stage plan Q1-Q11 as recommended. Build it in the order A, B, C, D,
+test-first, one migration and commit per phase. Do not push."; "pause"; "keep going".
+
+### 7. Open questions and decisions awaiting the author
+
+1. **Push** the eight local commits and this entry's (secrets scan with a positive control first).
+2. The pharmacy stock list and the questions for the pharmacy contact (14:20 entry).
+3. Follow-ups, optional: the `asDefinerFor` aborted-transaction fix; the plan's §11 items (realtime,
+   other channels, timed alerts with a scheduler, a `low` band with reorder points).
+4. Unchanged: Part 5B's blockers, the 10:30 entry's §7 optional items, the product name,
+   Observations 82, 121 and 122, the weekly skill review from 2026-10-19.
+
+### 8. Files
+
+- Migrations `20261016110000` to `20261016150000` (five).
+- Tests: `tests/collaboration/availability.test.ts`, `notifications.test.ts`, `requests.test.ts`,
+  `tests/helpers/collaboration.ts` (new); `tests/inventory/read-path-plans.test.ts`,
+  `tests/structural/invariants.test.ts`; `scripts/probe-cross-tenant.cjs`.
+- Docs: the plan (status, §12), `README.md`, this file's project record (stage, §5 document 38, §7
+  counts and keys, §8 roadmap, §13).
+
+### 9. Memory and docs updated
+
+Memory: `steward-project.md`. Skill observation 150 (a plan's phase split checked against gates that
+tie objects across phases).
+
+---
+
 ## 2026-10-16 14:30 SAST — Part 6: the collaboration stage planned
 
 Session: "Steward — Part 6: the pharmacy fit-gap", continuing from its own 14:20 entry below. Not a
@@ -3092,8 +3198,11 @@ to departments and permissions (see `docs/superpowers/specs/2026-10-13-task-8-ad
 then, the same day, the low findings fixed (C4, C5, B2, A6) and **axis E measured**
 (`docs/superpowers/plans/2026-10-14-axis-e-volume.md` §8), and its remedies R1–R4 built and
 measured (`2026-10-14-axis-e-remedies.md` §7), and on 2026-10-15 the organisation-wide short circuit
-(`2026-10-15-org-wide-short-circuit.md`). **Task 8 is complete.**
-**82 migrations**, **39 test files, 452 tests**, all passing 2026-10-16.
+(`2026-10-15-org-wide-short-circuit.md`). **Task 8 is complete.** Then, on 2026-10-16/17, **the
+collaboration stage in the database** (`docs/superpowers/plans/2026-10-16-collaboration-stage.md`
+§12): the availability directory, in-app notifications, requests and approvals fulfilled through
+transfers, and transfer notifications.
+**87 migrations**, **42 test files, 508 tests**, all passing 2026-10-17.
 
 Remaining in the core plan: nothing from Task 8. Axis E's residual (an organisation-wide viewer
 building the whole visible set) was short-circuited on 2026-10-15 in the list functions; in the
@@ -3124,7 +3233,7 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-16 14:30 (dated entry: Part 6, the collaboration stage planned).
+**Handoff updated:** 2026-10-17 09:00 (dated entry: Part 6, the collaboration stage built).
 Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
@@ -3373,7 +3482,8 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     the availability directory (two bands), Part B in-app notifications (enum types, one row per
     recipient, written in the event's transaction), Part C requests and approvals (six states,
     fulfilment by dispatch through a shared `dispatch_transfer_impl`), Part D transfer notifications.
-    Eleven decisions for the author (§10). **Awaiting approval; nothing built.**
+    Eleven decisions for the author (§10), approved as recommended 2026-10-16; **built** 2026-10-16/17
+    (§12: seven deviations, each with its reason).
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -3437,8 +3547,10 @@ future non-bypassing role.
   rounds, then D2 pagination, D4, D6, the D8 gate, C4, the tracking-mode trigger fix, Task 6
   (transfers), Task 7 (structural gates) and Task 8 (every fix and decision, the low findings,
   and the axis E measurement and remedies, and the organisation-wide short circuit with its
-  remedy, the read-path plan tests, and the optional follow-ups F1–F3).** 82 migrations applied
-  (live and folder agree, 2026-10-16), 452 tests across 39 files, passing 2026-10-16.
+  remedy, the read-path plan tests, and the optional follow-ups F1–F3), then the collaboration
+  stage's database half (availability, notifications, requests, transfer notifications).** 87
+  migrations applied (live and folder agree, 2026-10-17), 508 tests across 42 files, passing
+  2026-10-17.
   The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
@@ -3473,20 +3585,20 @@ if it ever stops firing, `scripts/keepalive.log` stops growing — check that fi
 - Task checkboxes in the plan files are still unchecked. Reconcile or ignore — the tests
   passing is the real record.
 - `steward-prod` project (blocked on Pro upgrade).
-- Collaboration (requests, approvals, notifications) and the interface. Requests are
-  deliberately NOT in the inventory core plan; they are the collaboration stage.
+- The interface. The collaboration stage is built in the database (2026-10-16/17); what it left
+  out is in its plan's §11 (realtime, other channels, timed alerts, a low band, the report engine).
 
-**Five permission keys are defined but referenced by no SQL** (corrected 2026-10-16 from the live
-function bodies: `view_stock_detail` has been checked by `detail_org_wide` and
-`visible_location_ids` since A4, 2026-10-14; an earlier correction that day had taken the list from
-seven to six by removing `manage_users`, which `assign_role` checks), because they gate features
-not yet built: `view_cross_department_availability`, `raise_request`, `approve_request`,
-`perform_stocktake`, `manage_roles`. That is by design —
+**Two permission keys are defined but referenced by no SQL**: `perform_stocktake` and `manage_roles`
+(2026-10-17: the collaboration stage brought `view_cross_department_availability`, `raise_request`
+and `approve_request` into use; on 2026-10-16 the list was corrected from six to five from the live
+function bodies, `view_stock_detail` having been checked by `detail_org_wide` and
+`visible_location_ids` since A4; an earlier correction had removed `manage_users`, which
+`assign_role` checks). They gate features not yet built. That is by design —
 the enum was written once so the permission model would not need migrating every stage — but
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **452 tests across 39 files, roughly 30 minutes**:
+**Test suite:** `npm test` → `vitest run`. **508 tests across 42 files, roughly 36 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -3516,10 +3628,11 @@ real code" bar would have been unreviewable.
 
 1. **Foundation** — done. Security config, organisations, permissions, locations, audit,
    owner tier.
-2. **Inventory core** ← current, Tasks 1–8 done (2026-10-14). Items, batches, serials, units of
+2. **Inventory core** — done, Tasks 1–8 (2026-10-14). Items, batches, serials, units of
    measure, holdings, movement ledger, transfers, structural gates, the adversarial pass and its
    axis E remedies.
-3. **Collaboration.** Cross-department availability, requests and approvals, notifications.
+3. **Collaboration** ← database half built 2026-10-16/17. Cross-department availability, requests
+   and approvals, in-app notifications; its screens belong to the interface.
 4. **Interface.** Task-shaped screens.
 
 Then: **1b** (stocktake, expiry alerting, manual temperature logging, reports and exports),
@@ -3769,8 +3882,8 @@ reasoning behind the remaining items.
 index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
 2026-10-14):
 
-0. **The collaboration stage**, once the author answers
-   `docs/superpowers/plans/2026-10-16-collaboration-stage.md` §10 (planned 2026-10-16, not built).
+0. **The collaboration stage** is built in the database (2026-10-16/17, its plan's §12); local
+   commits await a push on the author's word.
 1. **The pharmacy fit-gap** when the author's stock list arrives, starting from
    `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md` (its §5 is the reading
    procedure). (The standing in-transit reconciliation is built:

@@ -3,7 +3,9 @@
 **Created by Dr Ziyaad Moolla.** Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
-**Status:** **plan, awaiting the author** (§10). Nothing is built.
+**Status:** **approved 2026-10-16** (the author: "Approve the collaboration stage plan Q1-Q11 as
+recommended. Build it in the order A, B, C, D, test-first, one migration and commit per phase. Do not
+push."); **built** 2026-10-16/17 (§12, with its deviations). Not pushed.
 **Date:** 2026-10-16
 **Source:** the author's "Plan the collaboration stage (requests, approvals, notifications). Plan
 only, nothing built until I approve."
@@ -384,6 +386,61 @@ scheduler; a `low` band; exact quantities in the directory (design §7.3's per-o
 reports on declined and unfulfilled requests (the data is kept, the report is stage 1b's engine);
 needed-by dates, priorities and recurring requests; the module framework.
 
----
+## 12. Built, 2026-10-16/17
+
+All four parts, in order, each test-first (the new tests run red against the missing objects, then
+green), each committed locally; none pushed.
+
+| Part | Commit | Migration | Tests |
+|---|---|---|---|
+| A availability | `146b80b` | `20261016110000_availability_directory.sql` | `tests/collaboration/availability.test.ts`, 11 |
+| B notifications | `52b23ee` | `20261016120000_notifications.sql` | `tests/collaboration/notifications.test.ts`, 10 |
+| C requests | `f51934d` | `20261016130000_requests.sql`, `20261016140000_request_functions.sql` | `tests/collaboration/requests.test.ts`, 31 |
+| D transfer notifications | `97f7c43` | `20261016150000_transfer_notifications.sql` | 3 more in `notifications.test.ts` |
+
+Then the read-path plan tests gained the four new reads for every kind of reader, with requests and
+notifications seeded and swapped in, and a negative control for the request read (`0c3bbfa`, 7/7:
+every read returns its oracle's rows, none walks the organisation, and with the copied request
+indexes dropped the quiet reader's request list walks it and the check fires). The cross-tenant
+probe gained templates and seeds for every new client function (`c14f7dc`): 46 client-callable
+definer functions, 15 internal, 128 slots pass, 0 findings, every planted leak caught.
+
+**Verified**: the full suite 508/508 across 42 files (2,182 s, 2026-10-17); structural 64/64; the
+probe as above, run before the suite and never alongside it. 87 migrations live and in the folder;
+database 26 MB. No axis E harness run: nothing here is a performance change, and the new reads carry
+their own plan-shape tests. The structural gates map every new
+function (the scope map, the function-read-only list); no gate was weakened.
+
+Three functions were regenerated from their live definitions with counted edits, each edit required
+to match exactly once: `refuse_foreign_key_use` (four edits: the `request` kind and the requests
+table), `cancel_transfer` (one: reopening a request's remainder), `dispatch_transfer` and
+`receive_transfer` (one each: the notification). Each changed function's comment was extended, not
+replaced.
+
+**Deviations, each with its reason.**
+
+1. **`fulfil_request` calls `public.dispatch_transfer` rather than a new `dispatch_transfer_impl`**
+   (§5.2). Calling the public function keeps the dispatch rules in one place, which was the
+   extraction's purpose, without rewriting a security-critical body; it also leaves
+   `dispatch_transfer` where the resource-before-grant gate's coverage list expects it. The first
+   transfer of a fulfilment carries the client's key itself and the others keys derived from it, so
+   the existing `transfer` namespace holds it and a replay finds it.
+2. **The helper is `visible_locations_for_key`, not `locations_with_key`.** The `visible_` prefix
+   puts it under the existing gate that every visibility helper evaluates its constant calls once per
+   query.
+3. **Part C's two migrations are one commit.** The read-only-table gate requires `requests` to name
+   an existing `list_requests`, which is in the functions migration; a tables-only commit would have
+   left the structural suite red for a reason that was not a defect.
+4. **`notifications.recipient_user_id` references `memberships (org_id, user_id)`.** Not in the plan;
+   added so a notification cannot name a recipient outside its organisation on any path (Task 8 A3's
+   tenant keys).
+5. **`cancel_request` notifies both sides** (the raiser and the supplying place's approvers), the
+   canceller dropped as for every notification, rather than "the other side" worked out per caller.
+6. **Decline and cancel are idempotent on the same reason**, as approve is on the same quantity: a
+   repeated call changes nothing; a different one is refused.
+7. **The read-path plan additions came after Part D**, in one change to the fixture, rather than with
+   Part A. Holdings already had an item-leading index (`stock_holdings_item_idx`), so Part A needed
+   none, and the plan test confirmed it.
+
 
 Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.

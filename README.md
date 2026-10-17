@@ -56,8 +56,9 @@ inventory core's items, batches, serials, units of measure, holdings, movement l
 selection, keyset pagination, and transfers (dispatch and receipt through a system in-transit
 location), with structural gates that each prove they can fail, and an adversarial review of the
 core whose findings are all fixed, including what a volume measurement found in the read paths.
-There are 82 migrations and 452 tests. The collaboration stage (requests, approvals,
-notifications) and the interface are still to come.
+The collaboration stage is built in the database too: a cross-department availability directory,
+requests and approvals fulfilled through transfers, and in-app notifications.
+There are 87 migrations and 508 tests. The interface is still to come.
 A starter brand identity is in `brand/`.
 
 "Steward" is a working name. It has not been cleared as a trade mark, and a knockout search
