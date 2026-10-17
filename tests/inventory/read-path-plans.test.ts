@@ -41,6 +41,12 @@
  * visibility helpers run once per query (Observation 132). A negative control
  * puts the short circuit's OR back on the copied batches policy and the quiet
  * reader's batch read must then fail the same checks.
+ *
+ * The collaboration stage (2026-10-16) added three visibility-filtered reads:
+ * the availability directory, the request list (unfiltered and awaiting the
+ * reader's approval) and the reader's own notifications. requests and
+ * notifications are seeded and swapped in like the rest, and every reader's
+ * role carries the three collaboration keys at its own scope.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
@@ -56,6 +62,8 @@ const OTHER_MOVEMENTS = 5000; // another tenant's, so org_id is not the whole ta
 const BATCHES_PER_ITEM = 100; // the ledger uses three per batch-tracked item
 const TRANSFERS = 3000;
 const SERIALS = 2000;
+const REQUESTS = 3000; // the quiet department raises exactly ten
+const NOTES = 10000; // notifications: 25 for the quiet reader, none for the no-keys member
 const PAGE = 50;
 const SPAN = 3 * 365 * 86400;
 const TIMEOUT = 180_000;
@@ -70,6 +78,8 @@ const TABLES: SwapTable[] = [
   { schema: 'public', table: 'stock_ledger_snapshots' },
   { schema: 'steward_private', table: 'batch_locations' },
   { schema: 'steward_private', table: 'serial_locations' },
+  { schema: 'public', table: 'requests' },
+  { schema: 'public', table: 'notifications' },
 ];
 const copy = (table: string) => copyOf(TABLES.find((t) => t.table === table)!);
 
@@ -148,8 +158,11 @@ async function buildFixture() {
   const role = async (name: string, permissions: string) => (await q(
     `insert into public.roles (org_id, name, permissions) values ($1, $2, $3::public.permission_key[]) returning id`,
     [orgId, name, permissions])).rows[0].id as string;
-  const viewer = await role('Viewer', '{view_stock_detail,view_reports}');
-  const technician = await role('Technician', '{issue_stock,view_reports}');
+  // The collaboration keys sit beside each role's own, at the same scope, so a
+  // reader's availability and request sets are its detail set.
+  const collaboration = 'view_cross_department_availability,raise_request,approve_request';
+  const viewer = await role('Viewer', `{view_stock_detail,view_reports,${collaboration}}`);
+  const technician = await role('Technician', `{issue_stock,view_reports,${collaboration}}`);
   const { rows: depts } = await q(`select ${DEPT('0')} as busy, ${DEPT('1')} as quiet`);
   const [busy, quiet] = [depts[0].busy as string, depts[0].quiet as string];
   await q(
@@ -266,6 +279,51 @@ async function buildFixture() {
        from generate_series(0, ${TRANSFERS - 1}) k
        join ${copy('transfers')} t on t.id = ${TRANSFER('k')}
        where k % 2 = 0 or k % 300 = 7`, [orgId, users.wide]);
+
+    // Requests: the quiet department raises exactly ten, the busy one about 5%,
+    // always of a department in 2..49; one in three declined.
+    await q(
+      `with r as (
+         select k, ${DEPT_OF('k', 300, 'rp-rbusy')} as req, 2 + (k * 37 + 13) % ${DEPTS - 2} as s0,
+                ${AT('k', REQUESTS)} as at
+         from generate_series(0, ${REQUESTS - 1}) k
+       )
+       insert into ${copy('requests')}
+         (org_id, item_id, requesting_location_id, supplying_location_id, quantity_requested, status,
+          decision_reason, client_generated_id, raised_by, raised_at, decided_at, closed_at)
+       select $1, ${ITEM('(req * 7 + k) % 50')}, ${DEPT('req')},
+              ${DEPT(`case when s0 = req then 2 + ((s0 - 1) % ${DEPTS - 2}) else s0 end`)}, 5,
+              (case when k % 3 = 0 then 'declined' else 'requested' end)::public.request_status,
+              case when k % 3 = 0 then 'None to spare' end, gen_random_uuid(), $2, at,
+              case when k % 3 = 0 then at end, case when k % 3 = 0 then at end
+       from r`, [orgId, users.wide]);
+    await q(
+      `insert into ${copy('requests')}
+         (org_id, item_id, requesting_location_id, supplying_location_id, quantity_requested,
+          client_generated_id, raised_by, raised_at)
+       select md5('rp-other-org')::uuid, md5('rp-oitem:' || k % 50)::uuid, md5('rp-oloc:' || k % 40)::uuid,
+              md5('rp-oloc:' || (40 + k % 40))::uuid, 1, gen_random_uuid(), $1, now() - interval '1 year'
+       from generate_series(0, 999) k`, [users.wide]);
+
+    // Notifications: the quiet reader's 25, the busy reader's 500, the wide and
+    // site readers' 1,000 each, the rest spread over fifty other members; half
+    // read. Another tenant's carry the quiet reader's id, so only the
+    // organisation filter keeps them out.
+    await q(
+      `insert into ${copy('notifications')}
+         (org_id, recipient_user_id, type, subject_table, subject_id, created_at, read_at)
+       select $1,
+              case when n % 400 = 7 then $2::uuid when n % 20 = 3 then $3::uuid
+                   when n % 10 = 1 then $4::uuid when n % 10 = 5 then $5::uuid
+                   else md5('rp-user:' || n % 50)::uuid end,
+              'request_raised', 'requests', gen_random_uuid(), ${AT('n', NOTES)},
+              case when n % 2 = 0 then ${AT('n', NOTES)} end
+       from generate_series(0, ${NOTES - 1}) n`,
+      [orgId, users.quiet, users.busy, users.wide, users.site]);
+    await q(
+      `insert into ${copy('notifications')} (org_id, recipient_user_id, type, subject_table, subject_id, created_at)
+       select md5('rp-other-org')::uuid, $1, 'request_raised', 'requests', gen_random_uuid(), now()
+       from generate_series(0, 999)`, [users.quiet]);
   });
   // The swap took: the real names now hold the seeded rows.
   expect(counts['public.stock_movements']).toBe(BLOCKS * 10 + OTHER_MOVEMENTS);
@@ -421,6 +479,28 @@ const SHAPES: Record<string, Shape> = {
     sql: (r) => [`select null::text as id from steward_private.reconcile_holdings($1, null)`, [r.own]],
     oracle: () => [`select null::uuid as id where false`, []],
   },
+  'availability of an item': {
+    table: 'stock_holdings',
+    sql: (r) => r.item && [`select location_id as id from public.list_item_availability($1, null, ${PAGE})`, [r.item]],
+    oracle: (r) => [`select l.id from public.locations l where l.org_id = $1 and l.kind = 'department'
+                      and l.id = any ($2::uuid[]) order by l.id limit ${PAGE}`, [orgId, r.vis]],
+  },
+  'requests, unfiltered': {
+    table: 'requests',
+    sql: () => [`select id from public.list_requests(null, false, null, ${PAGE})`, []],
+    oracle: (r) => [REQUESTS_ORACLE, [orgId, r.vis, false]],
+  },
+  'requests, awaiting approval': {
+    table: 'requests',
+    sql: () => [`select id from public.list_requests(null, true, null, ${PAGE})`, []],
+    oracle: (r) => [REQUESTS_ORACLE, [orgId, r.vis, true]],
+  },
+  'own notifications': {
+    table: 'notifications',
+    sql: () => [`select id from public.list_notifications(false, null, ${PAGE})`, []],
+    oracle: (r) => [`select id from public.notifications n where n.org_id = $1 and n.recipient_user_id = $2
+                      order by n.created_at desc, n.id desc limit ${PAGE}`, [orgId, r.user]],
+  },
   'client read of batches': {
     table: 'batches',
     setTest: true,
@@ -463,6 +543,13 @@ const TRANSFERS_ORACLE = `
      and (not $4::boolean or (t.status in ('dispatched', 'part_received')
                                and t.dispatched_at < now() - interval '7 days'))
    order by t.dispatched_at desc, t.id desc limit ${PAGE}`;
+// Every reader's raise and approve sets are its detail set (the roles above),
+// so one array serves all three arms of list_requests' visibility.
+const REQUESTS_ORACLE = `
+  select id from public.requests r where r.org_id = $1
+     and (r.requesting_location_id = any ($2::uuid[]) or r.supplying_location_id = any ($2::uuid[]))
+     and (not $3::boolean or (r.status = 'requested' and r.supplying_location_id = any ($2::uuid[])))
+   order by r.raised_at desc, r.id desc limit ${PAGE}`;
 
 async function read(r: Reader, sql: string, params: unknown[]) {
   // A parameterised statement runs in the unnamed portal, and auto_explain logs
@@ -586,7 +673,8 @@ describe('read-path plans, for every kind of reader', () => {
     const r = readers.none;
     const seen: Record<string, number> = {};
     for (const label of ['holdings, unfiltered', 'movements, unfiltered', 'movements, by seq',
-      'transfers, unfiltered', 'client read of batches', 'client read of serials', 'client read of snapshots']) {
+      'transfers, unfiltered', 'client read of batches', 'client read of serials', 'client read of snapshots',
+      'availability of an item', 'requests, unfiltered', 'own notifications']) {
       const call = SHAPES[label].sql(r)!;
       seen[label] = (await read(r, call[0], call[1])).ids.length;
     }
@@ -616,5 +704,25 @@ describe('read-path plans, for every kind of reader', () => {
     expect(problems.some((p) => /on batches removed \d+ of the organisation's 5000, in: select id from public\.batches limit/.test(p)))
       .toBe(true);
     expect(problems.some((p) => /on batches, index cond .*removed [1-9]/.test(p))).toBe(true);
+  }, TIMEOUT);
+
+  it('catches a request read that walks the organisation (negative control)', async () => {
+    // The collaboration reads passed on their first run, so this proves the
+    // walk check can fire on one of them: with the copied requests table's
+    // location and time indexes dropped inside this test's savepoint, the quiet
+    // member's request list has nothing narrow to read and must walk the
+    // organisation's requests to find its ten.
+    const { rows: indexes } = await client.query(
+      `select indexname from pg_indexes
+        where schemaname = 'public' and tablename = 'requests'
+          and indexdef !~* 'unique'`);
+    expect(indexes.length).toBeGreaterThanOrEqual(4);
+    for (const { indexname } of indexes) await client.query(`drop index public."${indexname}"`);
+    const s = SHAPES['requests, unfiltered'];
+    const call = s.sql(readers.quiet)!;
+    const { ids, plans } = await read(readers.quiet, call[0], call[1]);
+    expect(ids.length).toBeGreaterThan(0);
+    const problems = planProblems('requests, unfiltered', 'quiet', s, call[0], plans);
+    expect(problems.some((p) => /on requests removed \d+ of the organisation's \d+/.test(p))).toBe(true);
   }, TIMEOUT);
 });
