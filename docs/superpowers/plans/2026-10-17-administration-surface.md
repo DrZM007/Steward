@@ -3,7 +3,9 @@
 **Created by Dr Ziyaad Moolla.** Copyright © 2026 Dr Ziyaad Moolla. All rights reserved.
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
-**Status:** **plan, awaiting the author** (§11). Nothing is built.
+**Status:** **approved 2026-10-17** (the author: "Approve the administration surface plan Q1-Q10 as
+recommended. Build Phase 0 first and alone, then phases 1-4 in order, test-first, one migration and
+commit per phase. Do not push."); **Phases 0 and 1 built** (§14); Phases 2–4 to come. Not pushed.
 **Date:** 2026-10-17
 **Source:** the author's "continue working on steward" after the collaboration stage was pushed. The
 pharmacy fit-gap still waits for the stock list. Every fact in §2 was read from the live catalogue on
@@ -220,6 +222,25 @@ retiring units and editing attribute definitions; starting roles shipped with a 
 (design 7.1 mentions them; worth deciding with the interface, when it is clear which roles staff
 need); multiple organisations per member (`current_org_id` refuses it today); the platform owner's
 tooling.
+
+## 14. Built so far
+
+- **Phase 0** (`c56ba33`, migration `20261017090000_audit_role_and_location.sql`, shipped alone):
+  `assign_role` and `create_location` regenerated from their live definitions with one counted edit
+  each, a `write_audit` call after the insert; the audit gate in `invariants.test.ts` with its
+  negative control. **Deviation**: the gate also accepts `insert into public.audit_log`, because
+  `begin_owner_elevation` writes its entry directly by design (the owner is not a member, and
+  `write_audit` derives the organisation from membership); the first red run flagged it alongside the
+  two real gaps.
+- **Phase 1** (migration `20261021090000_roles_and_assignments.sql`): `create_role`, `update_role`,
+  `delete_role`, `revoke_role_assignment`, and the internal `org_wide_holders` and `refuse_lockout`.
+  13 tests in `tests/foundation/administration.test.ts`, red first, including a committed concurrency
+  test (two administrators revoking each other at once; sentinel organisation `…ad01`). **Refinement**:
+  every function that can reduce an organisation's administrators takes a per-organisation advisory
+  lock (`<org>:admin`) first. Without it, two administrators revoking each other at the same moment
+  would each count the other still present and both commit, leaving none; the guard as planned
+  counted only within one transaction. Verified: the file 15/15, structural 65/65, the probe (50
+  client-callable definer functions, 17 internal, 133 slots, 0 findings).
 
 ---
 

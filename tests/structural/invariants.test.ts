@@ -853,6 +853,7 @@ describe('structural invariants', () => {
         | { noEntityId: string }
         | { argued: string; test: string; file: string };
       const F = {
+        adm: 'tests/foundation/administration.test.ts',
         audit: 'tests/foundation/audit.test.ts',
         av: 'tests/collaboration/availability.test.ts',
         bs: 'tests/inventory/batches-serials.test.ts',
@@ -881,6 +882,9 @@ describe('structural invariants', () => {
         'refuses another organisation transfer to every transfer function, as it refuses an absent one';
       const EVERY_REQUEST_FN =
         "refuses another organisation's request to every request function exactly as an absent one";
+      const EVERY_ROLE_FN =
+        "refuses another organisation's role or assignment to every role function exactly as an absent one";
+      const LOCKOUT_HELPERS = 'keeps the lock-out helpers away from every client role';
       const MOVEMENT_HELPERS = 'keeps the movement helpers that read rows by id away from every client role';
       const OTHER_INTERNAL = 'keeps the other internal helpers away from every client role';
       const SCOPE_COVERAGE: Record<string, Coverage[]> = {
@@ -937,6 +941,9 @@ describe('structural invariants', () => {
         create_reason_code: [
           { test: "will not scope a reason code to another organisation's location", file: F.rc },
         ],
+        // Administration Phase 1 (20261021090000).
+        create_role: [{ noEntityId: 'Takes a name and keys; the organisation is derived.' }],
+        delete_role: [{ test: EVERY_ROLE_FN, file: F.adm }],
         create_serial: [{ test: "will not create a serial against another organisation's item", file: F.bs }],
         decline_request: [{ test: EVERY_REQUEST_FN, file: F.rq }],
         create_unit_of_measure: [
@@ -999,6 +1006,9 @@ describe('structural invariants', () => {
           },
         ],
         notify: [{ notClientCallable: 'keeps the notification helpers away from every client role', file: F.nt }],
+        org_wide_holders: [{ notClientCallable: LOCKOUT_HELPERS, file: F.adm }],
+        refuse_lockout: [{ notClientCallable: LOCKOUT_HELPERS, file: F.adm }],
+        revoke_role_assignment: [{ test: EVERY_ROLE_FN, file: F.adm }],
         list_requests: [
           { test: 'shows list_requests only the caller organisation requests, and pages by keyset', file: F.rq },
           { test: "refuses another organisation's request as a cursor exactly as an absent one", file: F.rq },
@@ -1065,6 +1075,7 @@ describe('structural invariants', () => {
         site_of: [{ test: 'refuses a location belonging to another organisation', file: F.ti }],
         site_timezone: [{ test: 'refuses a location belonging to another organisation', file: F.ti }],
         update_item: [{ test: "will not update another organisation's item", file: F.items }],
+        update_role: [{ test: EVERY_ROLE_FN, file: F.adm }],
         users_with_key_at: [
           { notClientCallable: 'keeps the notification helpers away from every client role', file: F.nt },
           {

@@ -138,6 +138,10 @@ const TEMPLATES = {
     [E('requestSerial'), E('site'), 1, null, null, E('serial'), E('cgid')],
   ],
   'public.list_requests': [[null, false, E('request'), 50]],
+  // Administration surface, Phase 1 (20261021090000).
+  'public.update_role': [[E('role'), 'Probe renamed', null]],
+  'public.delete_role': [[E('roleSpare')]],
+  'public.revoke_role_assignment': [[E('assignment')]],
   // The positive controls, created inside the transaction (CONTROLS below).
   'public.t8_probe_leaky_read': [[E('itemQty')]],
   'public.t8_probe_leaky_oracle': [[E('itemQty')]],
@@ -148,6 +152,7 @@ const TEMPLATES = {
 // catalogue must confirm it (no uuid parameter), or the probe fails.
 const NO_IDENTIFIER = [
   'public.create_item_category',
+  'public.create_role',
   'public.create_unit_of_measure',
   'public.define_item_attribute',
 ];
@@ -534,6 +539,11 @@ async function seedOrg(q, asOwner, asUser, tag) {
     await q('select public.approve_request($1, 1)', [id]);
     return id;
   };
+  // Roles (administration surface): an assignment of the probe role to the
+  // second member, for revocation, and an unassigned role, for deletion.
+  o.assignment = await one('select public.assign_role($1, $2, $3) as id', [o.member, o.role, o.site]);
+  o.roleSpare = await one(`select public.create_role($1, '{view_reports}') as id`, [`PR-${tag} Spare`]);
+
   o.request = await raise(o.itemQty, o.dept, o.site2);
   o.requestApproved = await approved(o.itemQty, o.dept, o.site2);
   o.requestBatch = await approved(o.itemBatch, o.site2, o.site);
