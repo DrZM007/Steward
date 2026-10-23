@@ -7,6 +7,290 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
+## START HERE — 2026-10-21 10:05 SAST — Part 6 complete; handoff to Part 7
+
+Session: "Steward — Part 6: the pharmacy fit-gap" (Claude Code, Code tab, "Steward" sidebar group
+through its parent Part 5, not pinned). It started on 2026-10-16 at 10:46 SAST from the Part 5
+handoff (the 2026-10-16 10:30 entry below) and ends here on the author's "prep handoff", given after
+Phase 1 of the administration surface was committed. It hands over to a new session, "Steward —
+Part 7: administration Phases 2–4, then the pharmacy fit-gap". This entry gathers the whole of Part 6
+in one place. The six running entries this session wrote below it (2026-10-16 14:20 and 14:30;
+2026-10-17 09:00, 18:00 and 23:15) hold the step-by-step detail and are not superseded. No other
+session wrote to this file during Part 6.
+
+### 1. Where things stand
+
+Steward is a multi-site, multi-department inventory system on Postgres (Supabase), with no interface
+yet and no patient data by design. During Part 6 the stock list for the pharmacy fit-gap never
+arrived, so the session prepared the half of the fit-gap that needs no list, then planned, built and
+pushed the **collaboration stage** in the database (availability directory, in-app notifications,
+requests and approvals, transfer notifications), then planned the **administration surface**
+(roles, places, settings, catalogue upkeep, members). Reading the live functions for that plan found
+that `assign_role` and `create_location` wrote no audit entry; that was fixed alone as **Phase 0**,
+and **Phase 1** (roles and assignments with a lock-out guard) is built. **Phases 2–4 of the
+administration plan are next**, approved and not started. The fit-gap still waits for the author's
+stock list.
+
+State, verified by commands run at about 10:00–10:45 SAST on 2026-10-21:
+
+- Repository `C:\Users\ziyaad.moolla\CLAUDE\steward`, branch `master`, remote `origin` =
+  `https://github.com/DrZM007/Steward.git`, private (an anonymous request returned 404 against a public
+  control's 200 on 2026-10-17). Before this entry's commit, HEAD was `a1b38c8`, four commits ahead of
+  `origin/master` at `523ceb1` (`0b993fe`, `b747d45`, `c56ba33`, `a1b38c8`); the working tree was clean.
+  This entry's docs commit is pushed with the handoff, after a secrets scan with a positive control
+  (the finish message gives the final hash and the scan result).
+- **Migrations: 89 live and 89 files**, the newest `20261021090000_roles_and_assignments.sql`, read
+  from `supabase_migrations.schema_migrations` and the folder. Database 26 MB.
+- **Full suite 524/524 across 43 files** on 2026-10-23 (§11a), after Phases 0 and 1; 508/508
+  across 42 files on 2026-10-17 before them. Also run: `tests/foundation/administration.test.ts` 15/15, structural 65/65 (26 gates in
+  `invariants.test.ts`, the new one the audit gate), and the foundation, structural and pagination
+  suites 167/167 after Phase 0.
+- **Cross-tenant probe** (`npm run probe`), 2026-10-21 after Phase 1: 50 client-callable definer
+  functions (4 take no identifier), 17 internal, 133 slots pass, 0 findings, nothing unexercised, 15
+  client-readable tables with 0 findings, every planted leak caught.
+- **Read-path plan tests** 7/7 (2026-10-17), with the collaboration reads and their negative control.
+- Nothing from this session is running once the full suite finishes.
+- The worktree `.claude/worktrees/affectionate-wu-037dce` still belongs to Part 5B ("Steward — Part 5B:
+  local database, plan first then set up"): branch `claude/quizzical-dhawan-7f2b99` at `c87a52e`, idle
+  since 2026-10-15 at about 18:37 SAST, untouched by Part 6.
+- **Not verified**: nothing claimed as done is unverified. Deliberately not done: Phases 2–4 of the
+  administration plan; the `asDefinerFor` fix (§8); the collaboration plan's §11 items.
+
+### 2. What this session did, in order
+
+1. **Readiness check** (2026-10-16 10:50, read-only): git, the live migration count (82), database size
+   (25 MB) and the structural suite (64/64) all matched the 10:30 entry. The brief's
+   `move_sessions(["self"])` was refused because a nested session moves only with its parent; the
+   session already sat in the Steward group through Part 5 (logged as a second sighting of skill
+   Observation 133).
+2. **The fit-gap prepared** (on "keep working on steward"): a read-only audit of the live
+   configuration surface against the design's three extension points, and
+   `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md`: 22 provisional requirements, the
+   list's likely columns, the reading procedure, eight questions for the pharmacy contact, and three
+   design signals (a lot without an expiry; free text as a channel for participant identifiers; no
+   outbound `return`). The project record's unreferenced-key count was corrected from six to five.
+   `96c9223`.
+3. **The collaboration stage planned** (on "Plan the collaboration stage ... Plan only"):
+   `docs/superpowers/plans/2026-10-16-collaboration-stage.md`, eleven decisions. `2ccf6aa`.
+4. **The collaboration stage built** (on "Approve ... Q1-Q11 as recommended. Build it in the order A, B,
+   C, D ... Do not push."): Part A availability `146b80b`; Part B notifications `52b23ee`; Part C
+   requests `f51934d` (two migrations in one commit); Part D transfer notifications `97f7c43`; read-path
+   plans with a new negative control `0c3bbfa`; probe templates `c14f7dc`; docs `523ceb1`. Full suite
+   508/508 across 42 files (2,182 s). The author paused once mid-build ("pause", then "keep going").
+5. **Pushed** `63094ae..523ceb1` (on "Push the nine local commits from 96c9223, after the secrets scan
+   with a positive control."): scan over 16 files and 4,879 added lines clean, control caught both
+   planted items; `.env` ignored; repository 404 anonymously. Push record `0b993fe` (local).
+6. **The administration surface planned** (on "continue working on steward"):
+   `docs/superpowers/plans/2026-10-17-administration-surface.md`, ten decisions; the audit gap found and
+   made Phase 0. `b747d45`.
+7. **Phase 0 built and committed alone** (on "Approve the administration surface plan Q1-Q10 as
+   recommended. Build Phase 0 first and alone, then phases 1-4 in order ... Do not push."): migration
+   `20261017090000_audit_role_and_location.sql`, the audit gate, two tests. `c56ba33`. The author then
+   paused ("pause") with Phase 1's tests written and red.
+8. **Phase 1 built** (on "apply phase 1 migration", 2026-10-21): migration
+   `20261021090000_roles_and_assignments.sql`, 13 tests, gates, probe templates. `a1b38c8`.
+9. This handoff.
+
+Things that went wrong, each resolved where it happened:
+
+- Two `cd` calls inside Bash moved the session's working directory; absolute paths since.
+- A Postgres regular expression refused a repetition count above 255 (`{0,300}`) in an audit script;
+  the answer came from the migrations instead.
+- Red runs through `asDefinerFor` reported "current transaction is aborted" instead of the missing
+  function: its cleanup `set local role` fails on an aborted transaction and masks the first error
+  (`asUser` tolerates this). Causes were confirmed from the other tests. Not fixed (§8).
+- The read-path additions passed on their first run with no control of their own, so a negative
+  control was added (the copied request indexes dropped; the walk check must fire, and does).
+- The audit gate's first red run flagged `begin_owner_elevation` as well as the two real gaps: it
+  writes `audit_log` directly by design. The gate now accepts that form.
+- A Bash heredoc carrying a test file's text failed to parse; the editor was used instead.
+- Three Phase 1 tests first failed because node-pg returns an enum array as its literal string; the
+  test helper casts `permissions::text[]`. A test bug, not a code fault.
+
+### 2b. What other sessions did meanwhile
+
+None wrote to this file or the repository. Part 5B has been idle since 2026-10-15 (§7).
+
+### 3. Decisions, each with its reason
+
+- **Prepare the fit-gap rather than wait or take an optional item** (mine, on "keep working on
+  steward"): the fit-gap was the next real work and blocked only on its input; the half without the
+  list shortens it and surfaced boundary questions early.
+- **Plans in the project's form, not the writing-plans skill's code-complete template** (mine):
+  replacing migrations are generated from live definitions at build time, so literal SQL in a plan is
+  stale by then (skill Observation 147).
+- **Collaboration Q1–Q11 as recommended** (the author): two availability bands until reorder points;
+  six request states (adds `closed`); fulfilled on dispatch, a cancelled transfer reopening the
+  remainder; self-approval allowed and visible; request visibility through the detail set or the
+  request keys; notification types as an enum; preferences, deliveries and realtime deferred;
+  transfer notifications for every transfer; approval and dispatch as two steps.
+- **Collaboration deviations** (mine, recorded in that plan's §12): `fulfil_request` calls
+  `dispatch_transfer` rather than an extracted implementation; the helper is
+  `visible_locations_for_key` (under the once-per-query gate); Part C's two migrations in one commit
+  (the read-only-table gate needs `list_requests` once `requests` exists); the notification recipient
+  carries a tenant key; cancellation notifies both sides; decline and cancel idempotent on the same
+  reason; read-path additions after Part D.
+- **A negative control for the new reads** (mine): a check that only ever passed proves nothing.
+- **Administration before the module framework or stage 1b** (mine, on "continue working on
+  steward"): nothing an organisation needs to configure itself existed as a client function; the
+  fit-gap and any interface need it.
+- **The audit gap as Phase 0, shipped alone** (mine, approved with the plan): an unrecorded privilege
+  change is an accountability defect in a security-relevant function.
+- **Administration Q1–Q10 as recommended** (the author): roles organisation-wide objects under
+  `manage_roles`; adding a key is a grant (held organisation-wide, plus `manage_users` when assigned);
+  the lock-out guard "from one or more to none"; privacy under `configure_departments`, other place
+  upkeep under `manage_locations`; moving a place deferred; settings under `configure_departments`
+  with bounds; member deactivation under organisation-wide `manage_users`, invitations to the
+  interface stage; the audit gate; revocation mirroring assignment.
+- **The admin lock** (mine, a refinement recorded in the plan's §14): every function that can reduce
+  an organisation's administrators takes a per-organisation advisory lock first, so two administrators
+  revoking each other cannot both succeed; proved by a committed concurrency test.
+- **The audit gate accepts direct `audit_log` inserts** (mine): `begin_owner_elevation` writes that way
+  on purpose, because the owner is not a member.
+- **Push only on the author's word or a handoff request, after a secrets scan with a positive
+  control** (the project's rule; the author's "Do not push" held for the builds, and this handoff
+  request is the word for this push).
+
+### 4. Options considered and rejected
+
+- Waiting idle for the stock list; taking the optional items of the 10:30 entry's §7 (small and not
+  pressing); planning the module framework before administration (it waits for a real module
+  requirement, which the stock list may supply).
+- An extracted `dispatch_transfer_impl` (rewrites a security-critical body for no gain over calling
+  the public function).
+- A `low` availability band now (it is stage 2's reorder point under another name); realtime
+  notifications now (conflicts with function-read-only tables; the interface decides).
+- A lock-out guard of "always at least one" (would block every change in an organisation that holds
+  no `manage_roles` today).
+- Moving a place in the administration plan (silently changes who can see a subtree; its own plan).
+- Invitations and session termination in the database (they need Supabase Auth's administrative API
+  and the service role key, which belong in a server function).
+
+### 5. Minor details
+
+- Migration timestamps: `20261016110000`–`150000` (collaboration), `20261017090000` (Phase 0),
+  `20261021090000` (Phase 1). The next free slot should be after `20261021090000`.
+- `scripts/probe-cross-tenant.cjs` seeds, per organisation, four requests (one requested, three
+  approved to fulfil by quantity, batch and serial), a notification for the probing member, an
+  assignment of the probe role to the second member (`o.assignment`) and an unassigned role
+  (`o.roleSpare`). `create_role` is in its no-identifier list.
+- Sentinel organisations for committed concurrency tests: `…c011` (request race, user `…c012`) and
+  `…ad01` (admin race, users `…ad0a`, `…ad0b`). Their setup clears what can be cleared before each
+  run; ledger rows accumulate, as for the transfer race.
+- `fulfil_request`'s first transfer carries the client key; later ones
+  `md5(key || ':fulfil:' || n)::uuid`. Notifications written in one transaction share `now()`; the
+  keyset falls back to the id.
+- node-pg returns `permission_key[]` as a string; cast to `text[]` when a test needs an array.
+- Scratch tooling in this session's scratchpad
+  (`C:\Users\ZIYAAD~1.MOO\AppData\Local\Temp\claude\C--Users-ziyaad-moolla-CLAUDE-steward\d9304d1c-0cc5-412f-bc16-a55e9e66a4a9\scratchpad\`):
+  `gen-live.cjs` (generates a replacing function from its live definition; each edit in an
+  `edits-*.cjs` file must match exactly once or nothing is written: `node gen-live.cjs <edits> <out.sql>`),
+  `collab-defs.cjs` (prints live function definitions by name), `readiness-db.cjs` (migration count and
+  size), `config-surface.cjs`, `config-detail.cjs`, `catalog-misc.cjs`, and the edit specs and SQL
+  fragments used. Part 5's `secrets-scan.cjs` is still in Part 5's scratchpad
+  (`C:\Users\ZIYAAD~1.MOO\AppData\Local\Temp\claude\C--Users-ziyaad-moolla-CLAUDE-steward\5fb399ad-57d5-4982-a85f-3bfaf68d43db\scratchpad\secrets-scan.cjs`):
+  `node secrets-scan.cjs <repo> <range>`. Scratchpads may not survive; each script is small.
+- Many MCP servers connect and disconnect repeatedly in this app; nothing in Steward depends on them.
+
+### 6. The author's words that matter
+
+"keep working on steward"; "Plan the collaboration stage (requests, approvals, notifications). Plan
+only, nothing built until I approve."; "Approve the collaboration stage plan Q1-Q11 as recommended.
+Build it in the order A, B, C, D, test-first, one migration and commit per phase. Do not push.";
+"pause"; "keep going"; "Push the nine local commits from 96c9223, after the secrets scan with a
+positive control."; "continue working on steward"; "Approve the administration surface plan Q1-Q10 as
+recommended. Build Phase 0 first and alone, then phases 1-4 in order, test-first, one migration and
+commit per phase. Do not push."; "pause"; "apply phase 1 migration"; "prep handoff"; "wait" (mid-handoff,
+2026-10-21); "keep going" (2026-10-23, the handoff finished). Each "pause" or "wait" meant stop and
+wait, not abandon: the work resumed on the next instruction.
+
+### 7. Open questions and decisions awaiting the author
+
+1. **Continue the administration plan**: Phases 2 (places), 3 (settings and catalogue upkeep) and 4
+   (members) are approved; the author last said "apply phase 1 migration" and then asked for this
+   handoff, so Part 7 should confirm before starting Phase 2.
+2. **The pharmacy stock list**, and the eight questions in the fit-gap preparation's §6.
+3. **Part 5B's blockers** (the author): Docker Desktop started with its terms accepted, its WSL2
+   backend, the licence category. Part 5B intends to touch `tests/helpers/db.ts` and `package.json`.
+4. Optional: the `asDefinerFor` fix (in `tests/helpers/db.ts`, so check with Part 5B first); the
+   collaboration plan's §11 (realtime, other channels, timed alerts with a scheduler, a `low` band);
+   the 10:30 entry's §7 items.
+5. Unchanged: the product name before commercial use; duplicate Observation 82; Observations 121 and
+   122; the weekly skill review, due from 2026-10-19 (now due).
+
+### 8. Next steps, in order
+
+1. **Readiness check, then wait** for the author's prompt.
+2. **Administration Phase 2, places**, on the author's word: `rename_location`, `set_location_private`
+   (`configure_departments` at the place), `deactivate_location`, `reactivate_location`
+   (`manage_locations` at the place; reactivation refused under an inactive parent; the in-transit
+   location refused). Test-first in `tests/foundation/administration.test.ts`, one migration
+   (timestamp after `20261021090000`), gate entries and probe templates in the same commit, then
+   structural, the probe; commit. Then Phases 3 and 4 the same way, then the full suite, docs, and a
+   push only on the author's word.
+3. The pharmacy fit-gap when the list arrives (`docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md` §5).
+
+### 9. Do-not-touch list
+
+As in every entry below, and in particular:
+
+- Never run the full suite, the probe and the axis E harness at the same time.
+- Generate any migration that replaces a function or policy from its live definition, with counted
+  edits (`gen-live.cjs` does this), after every earlier migration touching it is applied.
+- Every client function that writes must audit (the gate fails otherwise); add a new exception only
+  with a written argument.
+- Every function that can reduce an organisation's administrators takes the `<org>:admin` advisory
+  lock and calls `refuse_lockout` after the change.
+- Keep `vitest.config.ts`'s `.claude/**` exclusion; never put a set test inside an OR in a policy;
+  check every kind of reader's plan for a new visibility-filtered read.
+- Never grant `reconcile_in_transit`, `reconcile_holdings_full`, `notify`, `users_with_key_at`,
+  `visible_locations_for_key`, `org_wide_holders` or `refuse_lockout` to a client role.
+- The sentinel organisations' data (`…8a0`, `…c0de`, `…71f6`, `…c011`, `…ad01` and the others) is
+  harness data; do not "clean" it.
+- The worktree `.claude/worktrees/affectionate-wu-037dce` and its branch are Part 5B's.
+- Push only on the author's word or a handoff request, after the secrets scan with a positive control.
+
+### 10. Files and locations
+
+Created in Part 6:
+- Migrations `20261016110000_availability_directory.sql`, `20261016120000_notifications.sql`,
+  `20261016130000_requests.sql`, `20261016140000_request_functions.sql`,
+  `20261016150000_transfer_notifications.sql`, `20261017090000_audit_role_and_location.sql`,
+  `20261021090000_roles_and_assignments.sql`.
+- Tests `tests/collaboration/availability.test.ts`, `notifications.test.ts`, `requests.test.ts`,
+  `tests/helpers/collaboration.ts`, `tests/foundation/administration.test.ts`.
+- Docs `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md`,
+  `docs/superpowers/plans/2026-10-16-collaboration-stage.md`,
+  `docs/superpowers/plans/2026-10-17-administration-surface.md`.
+
+Edited in Part 6:
+- `tests/structural/invariants.test.ts` (scope map, read-only list, the audit gate),
+  `tests/inventory/read-path-plans.test.ts` (collaboration reads, negative control),
+  `scripts/probe-cross-tenant.cjs` (templates and seeds), `README.md`, this file (seven entries and the
+  project record).
+
+Commits, oldest first: `96c9223`, `2ccf6aa`, `146b80b`, `52b23ee`, `f51934d`, `97f7c43`, `0c3bbfa`,
+`c14f7dc`, `523ceb1` (pushed 2026-10-17); `0b993fe`, `b747d45`, `c56ba33`, `a1b38c8` and this entry's
+commit (pushed with this handoff).
+
+### 11. Memory and docs updated
+
+Memory: `steward-project.md` (each stretch of Part 6 and this handoff). Skill observations: 147
+(writing-plans' template against a project's plan form), 150 (a phase split checked against gates that
+tie objects across phases), and a checkpoint marker reinforcing 133. Docs as in §10; the project record
+(stage, §5 documents 37–39, §7 counts and keys, §8 roadmap, §13) is current to the collaboration stage
+and the administration plan.
+
+### 11a. Full suite for this handoff
+
+The first background run (2026-10-21 about 10:00) was cut off when the session's process ended
+during the author's "wait": its log stopped part-way with no failure. Re-run on 2026-10-23 at about
+14:20 with nothing else using the database: **524/524 across 43 files** (2,249 s), exit 0. That is
+the 508 of 2026-10-17 plus the 15 tests of `tests/foundation/administration.test.ts` and the audit
+gate in `invariants.test.ts`.
+
+---
+
 ## 2026-10-17 23:15 SAST — Part 6: the administration surface planned; an audit gap found
 
 Session: "Steward — Part 6: the pharmacy fit-gap", continuing from its own 18:00 entry below. Not a
@@ -3280,8 +3564,9 @@ measured (`2026-10-14-axis-e-remedies.md` §7), and on 2026-10-15 the organisati
 (`2026-10-15-org-wide-short-circuit.md`). **Task 8 is complete.** Then, on 2026-10-16/17, **the
 collaboration stage in the database** (`docs/superpowers/plans/2026-10-16-collaboration-stage.md`
 §12): the availability directory, in-app notifications, requests and approvals fulfilled through
-transfers, and transfer notifications.
-**87 migrations**, **42 test files, 508 tests**, all passing 2026-10-17.
+transfers, and transfer notifications. Then, 2026-10-17/21, the administration surface's Phase 0 (the
+audit gap) and Phase 1 (roles and assignments with a lock-out guard).
+**89 migrations**, **43 test files, 524 tests**, all passing 2026-10-23.
 
 Remaining in the core plan: nothing from Task 8. Axis E's residual (an organisation-wide viewer
 building the whole visible set) was short-circuited on 2026-10-15 in the list functions; in the
@@ -3312,7 +3597,8 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-17 09:00 (dated entry: Part 6, the collaboration stage built).
+**Handoff updated:** 2026-10-21 10:05 (START HERE entry: Part 6 complete; handoff to "Steward —
+Part 7: administration Phases 2–4, then the pharmacy fit-gap").
 Header kept in
 step with the commit log — check it against `git log --oneline` if in doubt.
 
@@ -3567,7 +3853,8 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     Phase 0 the audit gap (`assign_role` and `create_location` write no audit entry) with an
     audit-completeness gate, shipped alone; then roles and assignments with a lock-out guard, places
     (rename, privacy, deactivate, reactivate), organisation settings and catalogue upkeep, member
-    deactivation. Ten decisions for the author. **Awaiting approval; nothing built.**
+    deactivation. Ten decisions, approved as recommended 2026-10-17; **Phases 0 and 1 built**
+    (`c56ba33`, `a1b38c8`; its §14), Phases 2–4 to come.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -3632,9 +3919,9 @@ future non-bypassing role.
   (transfers), Task 7 (structural gates) and Task 8 (every fix and decision, the low findings,
   and the axis E measurement and remedies, and the organisation-wide short circuit with its
   remedy, the read-path plan tests, and the optional follow-ups F1–F3), then the collaboration
-  stage's database half (availability, notifications, requests, transfer notifications).** 87
-  migrations applied (live and folder agree, 2026-10-17), 508 tests across 42 files, passing
-  2026-10-17.
+  stage's database half (availability, notifications, requests, transfer notifications), and the
+  administration surface's Phases 0 and 1.** 89 migrations applied (live and folder agree,
+  2026-10-21), 524 tests across 43 files, passing 2026-10-23.
   The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
@@ -3672,17 +3959,18 @@ if it ever stops firing, `scripts/keepalive.log` stops growing — check that fi
 - The interface. The collaboration stage is built in the database (2026-10-16/17); what it left
   out is in its plan's §11 (realtime, other channels, timed alerts, a low band, the report engine).
 
-**Two permission keys are defined but referenced by no SQL**: `perform_stocktake` and `manage_roles`
-(2026-10-17: the collaboration stage brought `view_cross_department_availability`, `raise_request`
-and `approve_request` into use; on 2026-10-16 the list was corrected from six to five from the live
+**One permission key is defined but referenced by no SQL**: `perform_stocktake` (2026-10-21: the
+administration surface's Phase 1 brought `manage_roles` into use; 2026-10-17: the collaboration
+stage brought `view_cross_department_availability`, `raise_request` and `approve_request` into use;
+on 2026-10-16 the list was corrected from six to five from the live
 function bodies, `view_stock_detail` having been checked by `detail_org_wide` and
 `visible_location_ids` since A4; an earlier correction had removed `manage_users`, which
-`assign_role` checks). They gate features not yet built. That is by design —
+`assign_role` checks). It gates a feature not yet built (stocktake). That is by design —
 the enum was written once so the permission model would not need migrating every stage — but
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **508 tests across 42 files, roughly 36 minutes**:
+**Test suite:** `npm test` → `vitest run`. **524 tests across 43 files, roughly 38 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -3966,10 +4254,10 @@ reasoning behind the remaining items.
 index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
 2026-10-14):
 
-0. **The administration surface**, once the author answers
-   `docs/superpowers/plans/2026-10-17-administration-surface.md` §12; its Phase 0 (the audit gap in
-   `assign_role` and `create_location`) ships alone first. (The collaboration stage is built and
-   pushed, 2026-10-17.)
+0. **The administration surface, Phases 2–4** (places; settings and catalogue upkeep; members),
+   approved 2026-10-17 in `docs/superpowers/plans/2026-10-17-administration-surface.md`; Phase 0 (the
+   audit gap) and Phase 1 (roles and assignments) are built (its §14). Confirm with the author before
+   starting Phase 2. (The collaboration stage is built and pushed, 2026-10-17.)
 1. **The pharmacy fit-gap** when the author's stock list arrives, starting from
    `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md` (its §5 is the reading
    procedure). (The standing in-transit reconciliation is built:
