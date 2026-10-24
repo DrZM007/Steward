@@ -142,6 +142,11 @@ const TEMPLATES = {
   'public.update_role': [[E('role'), 'Probe renamed', null]],
   'public.delete_role': [[E('roleSpare')]],
   'public.revoke_role_assignment': [[E('assignment')]],
+  // Administration surface, Phase 2 (20261024090000).
+  'public.rename_location': [[E('dept'), 'Probe renamed']],
+  'public.set_location_private': [[E('dept'), true]],
+  'public.deactivate_location': [[E('dept')]],
+  'public.reactivate_location': [[E('placeInactive')]],
   // The positive controls, created inside the transaction (CONTROLS below).
   'public.t8_probe_leaky_read': [[E('itemQty')]],
   'public.t8_probe_leaky_oracle': [[E('itemQty')]],
@@ -497,6 +502,11 @@ async function seedOrg(q, asOwner, asUser, tag) {
   o.site = await site(`PR-${tag} Site 1`);
   o.site2 = await site(`PR-${tag} Site 2`);
   o.dept = await one(`select public.create_location($1, 'department', $2) as id`, [o.site, `PR-${tag} Dept`]);
+  // An inactive place beneath the department, so a reactivation reaches its
+  // real path (administration surface, Phase 2).
+  o.placeInactive = await one(
+    `select public.create_location($1, 'storage', $2) as id`, [o.dept, `PR-${tag} Shelf`]);
+  await q('select public.deactivate_location($1)', [o.placeInactive]);
   const code = async (suffix, type) => {
     await q(`select public.create_reason_code($1, 'Probe', $2)`, [`PR-${tag}-${suffix}`, type]);
     return `PR-${tag}-${suffix}`;

@@ -59,8 +59,9 @@ core whose findings are all fixed, including what a volume measurement found in 
 The collaboration stage is built in the database too: a cross-department availability directory,
 requests and approvals fulfilled through transfers, and in-app notifications.
 Roles and their assignments can be administered by the organisation, every role change is audited,
-and no change can leave an organisation without an administrator.
-There are 89 migrations and 524 tests. The interface is still to come.
+and no change can leave an organisation without an administrator. Places can be renamed, hidden
+from discovery, deactivated and reactivated, each change audited.
+There are 90 migrations and 534 tests. The interface is still to come.
 A starter brand identity is in `brand/`.
 
 "Steward" is a working name. It has not been cleared as a trade mark, and a knockout search

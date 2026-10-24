@@ -884,6 +884,8 @@ describe('structural invariants', () => {
         "refuses another organisation's request to every request function exactly as an absent one";
       const EVERY_ROLE_FN =
         "refuses another organisation's role or assignment to every role function exactly as an absent one";
+      const EVERY_PLACE_FN =
+        "refuses another organisation's place to every place function exactly as an absent one";
       const LOCKOUT_HELPERS = 'keeps the lock-out helpers away from every client role';
       const MOVEMENT_HELPERS = 'keeps the movement helpers that read rows by id away from every client role';
       const OTHER_INTERNAL = 'keeps the other internal helpers away from every client role';
@@ -950,6 +952,12 @@ describe('structural invariants', () => {
           { noEntityId: 'Takes a code, a name and a flag; scoping proven by "unit of measure codes are unique per organisation, not global".' },
         ],
         deactivate_item: [{ test: "will not deactivate another organisation's item", file: F.items }],
+        // Administration Phase 2 (20261024090000): the every-function test hands
+        // each a foreign place and an absent one.
+        deactivate_location: [{ test: EVERY_PLACE_FN, file: F.adm }],
+        reactivate_location: [{ test: EVERY_PLACE_FN, file: F.adm }],
+        rename_location: [{ test: EVERY_PLACE_FN, file: F.adm }],
+        set_location_private: [{ test: EVERY_PLACE_FN, file: F.adm }],
         define_item_attribute: [
           { noEntityId: 'Takes a key, label, type and flag; scoping proven by "scopes attribute definitions per organisation".' },
         ],

@@ -5,7 +5,8 @@ Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUT
 
 **Status:** **approved 2026-10-17** (the author: "Approve the administration surface plan Q1-Q10 as
 recommended. Build Phase 0 first and alone, then phases 1-4 in order, test-first, one migration and
-commit per phase. Do not push."); **Phases 0 and 1 built** (§14); Phases 2–4 to come. Not pushed.
+commit per phase. Do not push."); **Phases 0, 1 and 2 built** (§14); Phases 3 and 4 to come. Phase 2
+not pushed.
 **Date:** 2026-10-17
 **Source:** the author's "continue working on steward" after the collaboration stage was pushed. The
 pharmacy fit-gap still waits for the stock list. Every fact in §2 was read from the live catalogue on
@@ -106,8 +107,8 @@ All four audited (before and after). Cross-organisation identifiers answer as ab
 |---|---|
 | `rename_location(location, name)` | `manage_locations` at the place (has_permission's subtree rule). The name stays unique under its parent (the existing index). |
 | `set_location_private(location, private)` | `configure_departments` at the place (Q5): design 12 lists "what discovery visibility applies" as per-department configuration. A private place leaves the availability directory at once. |
-| `deactivate_location(location)` | `manage_locations` at the place. The trigger refuses children, stock and open transfers; the function adds only the grant and the audit. The in-transit location is refused (42501), as `create_location` refuses creating one. |
-| `reactivate_location(location)` | `manage_locations` at the place; refused while its parent is inactive (55000), so an active place never sits under an inactive one. |
+| `deactivate_location(location)` | `manage_locations` at the place (**built at the parent**, organisation-wide for a site: §14). The trigger refuses children, stock and open transfers; the function adds only the grant and the audit. The in-transit location is refused (42501), as `create_location` refuses creating one. |
+| `reactivate_location(location)` | `manage_locations` at the place (**built at the parent**, as deactivation: §14); refused while its parent is inactive (55000), so an active place never sits under an inactive one. |
 
 **Moving a place is not in this plan** (Q6). A move silently changes who can see a subtree: every
 scope above the old position loses it and every scope above the new one gains it, with no assignment
@@ -241,6 +242,34 @@ tooling.
   would each count the other still present and both commit, leaving none; the guard as planned
   counted only within one transaction. Verified: the file 15/15, structural 65/65, the probe (50
   client-callable definer functions, 17 internal, 133 slots, 0 findings).
+- **Phase 2** (migration `20261024090000_places.sql`): `rename_location`, `set_location_private`,
+  `deactivate_location`, `reactivate_location`, and `create_location` regenerated from its live
+  definition with one counted edit. 10 tests in `tests/foundation/administration.test.ts`, red first,
+  three of them committed concurrency tests (sentinel organisation `…ad02`, administrator `…ad2a`;
+  fresh places each run, which accumulate). **Deviations, each with its reason:**
+  1. **Deactivation and reactivation are decided at the parent**, organisation-wide for a site, not
+     "at the place" (the author, 2026-10-24, on the recommendation). `create_location` decides
+     creation at the parent (and a new site organisation-wide, Task 8 A5); at the place, a keeper
+     scoped to a department could deactivate that department, or reactivate one a higher scope had
+     deactivated. Rename and privacy stay at the place, as planned.
+  2. **Every place function refuses the in-transit location** (42501), not only deactivation: it is
+     system-owned and not user-manageable (spec 6.7).
+  3. **Three races closed**, because deactivation became client-reachable: `create_location` reads
+     the parent `for share` (the counted edit), `deactivate_location` locks the place `for update`,
+     `reactivate_location` reads the parent `for share`, so a creation or reactivation beneath a
+     place and its deactivation cannot both commit; and `deactivate_location` takes the
+     organisation's ledger lock before any row lock, so a movement or transfer at the place either
+     commits first (the trigger sees its stock or transfer) or waits and finds the place deactivated.
+     Each race is tested in both orders, and each test waits until the second call is blocked on a
+     lock before the first commits. **Negative control**: with each lock removed in turn (variants
+     generated from the live definitions, applied, then the saved definitions restored and compared
+     byte for byte), each race test failed: a child created under a deactivated place, a receipt into
+     one, a reactivation that never waited.
+  4. A test bug fixed on the way: audit entries written in one transaction share `now()` and have
+     random ids, so their order within a test is meaningless; the assertions compare them unordered.
+
+  Verified: the file 25/25, structural 65/65, the probe (54 client-callable definer functions, 17
+  internal, 137 slots, 0 findings). The full suite waits for Phases 3 and 4 (§11).
 
 ---
 
