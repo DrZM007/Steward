@@ -885,6 +885,8 @@ describe('structural invariants', () => {
         "refuses another organisation's role or assignment to every role function exactly as an absent one";
       const EVERY_PLACE_FN =
         "refuses another organisation's place to every place function exactly as an absent one";
+      const EVERY_CATALOGUE_FN =
+        "refuses another organisation's reason code or category to every catalogue function exactly as an absent one";
       const LOCKOUT_HELPERS = 'keeps the lock-out helpers away from every client role';
       const MOVEMENT_HELPERS = 'keeps the movement helpers that read rows by id away from every client role';
       const OTHER_INTERNAL = 'keeps the other internal helpers away from every client role';
@@ -957,6 +959,13 @@ describe('structural invariants', () => {
         reactivate_location: [{ test: EVERY_PLACE_FN, file: F.adm }],
         rename_location: [{ test: EVERY_PLACE_FN, file: F.adm }],
         set_location_private: [{ test: EVERY_PLACE_FN, file: F.adm }],
+        // Administration Phase 3 (20261024110000). configure_organisation acts
+        // on the caller's own organisation, derived; the others are handed a
+        // foreign and an absent record by the every-function test.
+        configure_organisation: [{ noEntityId: 'Takes two intervals; the organisation is derived.' }],
+        set_reason_code_active: [{ test: EVERY_CATALOGUE_FN, file: F.adm }],
+        update_item_category: [{ test: EVERY_CATALOGUE_FN, file: F.adm }],
+        update_reason_code: [{ test: EVERY_CATALOGUE_FN, file: F.adm }],
         define_item_attribute: [
           { noEntityId: 'Takes a key, label, type and flag; scoping proven by "scopes attribute definitions per organisation".' },
         ],

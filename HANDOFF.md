@@ -7,6 +7,94 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
+## 2026-10-24 16:00 SAST — Part 7: a reason-code scope fix, then administration Phase 3 built
+
+Session: "Steward — Part 7: administration Phases 2–4, then the pharmacy fit-gap", continuing from its
+own 10:45 entry below. Not a handoff: the running record. Read this entry, then the 10:45 entry, then
+§14 of `docs/superpowers/plans/2026-10-17-administration-surface.md`.
+
+### 1. Where things stand
+
+On the author's "Start administration Phase 3 (organisation settings and catalogue upkeep),
+test-first, one migration and commit. Do not push.", reading the live catalogue first found a
+security gap, which shipped alone first on the author's decision; then Phase 3 was built. Phase 4
+(members) is approved and not started.
+
+State, verified by commands run on 2026-10-24:
+
+- **Migrations: 92 live and 92 files**, the newest `20261024110000_settings_and_catalogue.sql`.
+- Local commits, none pushed (origin at `36a27cc`): `961144e` (Phase 2), `64b9cf7` (the fix), and
+  Phase 3's commit, which carries this entry.
+- The fix: `tests/inventory/reason-codes.test.ts` 15/15, with spec conformance and structural 93/93;
+  the probe 137 slots, 0 findings.
+- Phase 3: `tests/foundation/administration.test.ts` 33/33 (8 new), structural 65/65; the files that
+  touch settings and reason codes (reason codes, ledger rules, spec conformance, transfers) 79/79;
+  the probe, alone: 58 client-callable definer functions (5 take no identifier), 17 internal, 140
+  slots pass, 0 findings, exit 0.
+- **Not run**: the full suite (the plan's §11, after Phase 4); the axis E harness (no read path
+  changed). Nothing is running.
+
+### 2. The security fix (`64b9cf7`, migration `20261024100000_reason_code_scope.sql`)
+
+`create_reason_code` with no location called `has_permission('configure_departments', NULL)`, which
+means "held at any scope", so a member holding the key at one site could create a code that resolves
+at every location of the organisation. Reproduced live in a rolled-back transaction (a member without
+the key refused; one holding it at a single site succeeded). Task 8 A5 moved nine organisation-level
+checks off `has_permission(key, NULL)` and missed this one. A code with no location now needs the key
+organisation-wide. A scan of every `has_permission` call (29 calls in 23 functions) found no other that
+can receive a null scope unchecked: the rest pass a literal null on purpose (`create_batch`,
+`create_serial`), branch on null (`assign_role`, `create_location`, `reconcile_holdings`), or refuse a
+missing location before the grant. The function gained its rationale comment and left the gate's
+frozen uncommented list.
+
+### 3. What Phase 3 built (migration `20261024110000_settings_and_catalogue.sql`)
+
+`configure_organisation` (`configure_departments` organisation-wide; a null keeps a setting; bounds as
+CHECKs on the columns, backdating 0–30 days and ageing 1 hour–90 days, replacing the ageing
+threshold's positive check), `update_reason_code` and `set_reason_code_active` (`configure_departments`
+at the code's place, organisation-wide for a code with no place; system codes refused, 42501), and
+`update_item_category` (`manage_item_catalogue` organisation-wide; nulls keep; an excluded category's
+items leave the directory at once). All audited with before and after, idempotent by state, a foreign
+record answering as an absent one.
+
+### 4. Decisions, each with its reason
+
+- **The fix alone, before Phase 3** (the author, 2026-10-24, on my recommendation): the standing rule
+  ships security fixes alone; it changes who may create organisation-wide configuration.
+- **System codes refused by the functions** (mine): the plan said the trigger refuses them, but
+  `protect_system_reason_codes` guards only the system type, demotion and deletion. The trigger is left
+  as it is (its delete message points the owner at deactivation).
+- **No lock between retiring a code and a movement resolving it** (mine): such a movement commits as
+  it would have a moment earlier, and no invariant forbids it. Recorded in the migration header.
+- **The ageing threshold's positive check replaced by its bound** (mine): the bound contains it; two
+  checks saying overlapping things invite drift.
+
+### 5. Open questions and decisions awaiting the author
+
+1. **Phase 4** (member deactivation and reactivation): approved; confirm before starting. Then the
+   full suite.
+2. **A structural barrier for `has_permission(key, NULL)`**: the class has now recurred (nine in A5,
+   a tenth today). Writing it down has not held, so the barrier should be structural, for example
+   `has_permission` refusing a null location and a separate, explicit "held anywhere" helper for the two
+   deliberate callers. A security refactor across callers: its own plan, the author's call.
+3. **Push** `961144e`, `64b9cf7` and Phase 3's commit (secrets scan with a positive control first).
+4. Unchanged: the pharmacy stock list and questions; Part 5B's blockers; the `asDefinerFor` fix (check
+   with Part 5B first); the product name; the weekly skill review, due since 2026-10-19.
+
+### 6. Files
+
+- New: `supabase/migrations/20261024100000_reason_code_scope.sql`,
+  `supabase/migrations/20261024110000_settings_and_catalogue.sql`.
+- Edited: `tests/inventory/reason-codes.test.ts` (the fix), `tests/foundation/administration.test.ts`,
+  `tests/structural/invariants.test.ts` (frozen list, scope map), `scripts/probe-cross-tenant.cjs`
+  (templates, a seeded reason code by id), the administration plan (status, §6, §14), `README.md`, this
+  file (this entry; the project record's stage, §5 document 39, §7 and §13).
+- Scratch (this session's scratchpad): `phase3-facts.cjs`, `rc-scope-check.cjs` (the live
+  reproduction, rolled back), `null-scope-scan.cjs` (every `has_permission` call and its scope
+  argument).
+
+---
+
 ## 2026-10-24 10:45 SAST — Part 7: administration Phase 2 (places) built
 
 Session: "Steward — Part 7: administration Phases 2–4, then the pharmacy fit-gap" (Claude Code, Code
@@ -3664,9 +3752,9 @@ collaboration stage in the database** (`docs/superpowers/plans/2026-10-16-collab
 §12): the availability directory, in-app notifications, requests and approvals fulfilled through
 transfers, and transfer notifications. Then, 2026-10-17/21, the administration surface's Phase 0 (the
 audit gap) and Phase 1 (roles and assignments with a lock-out guard), and on 2026-10-24 Phase 2
-(places).
-**90 migrations**, **43 test files, 534 tests**. The full suite last ran 524/524 on 2026-10-23, before
-Phase 2's ten tests; Phase 2's file (25/25) and the structural suite pass (2026-10-24).
+(places), a reason-code scope fix shipped alone, and Phase 3 (settings and catalogue upkeep).
+**92 migrations**, **43 test files, 543 tests**. The full suite last ran 524/524 on 2026-10-23, before
+the nineteen tests of 2026-10-24; their files and the structural suite pass (2026-10-24).
 
 Remaining in the core plan: nothing from Task 8. Axis E's residual (an organisation-wide viewer
 building the whole visible set) was short-circuited on 2026-10-15 in the list functions; in the
@@ -3697,7 +3785,7 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-24 10:45 (running entry: Part 7, administration Phase 2 built). The latest
+**Handoff updated:** 2026-10-24 16:00 (running entry: Part 7, administration Phase 3 built). The latest
 handoff is the 2026-10-21 10:05 entry (Part 6 complete; handoff to "Steward — Part 7: administration
 Phases 2–4, then the pharmacy fit-gap").
 Header kept in
@@ -3954,8 +4042,9 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     Phase 0 the audit gap (`assign_role` and `create_location` write no audit entry) with an
     audit-completeness gate, shipped alone; then roles and assignments with a lock-out guard, places
     (rename, privacy, deactivate, reactivate), organisation settings and catalogue upkeep, member
-    deactivation. Ten decisions, approved as recommended 2026-10-17; **Phases 0, 1 and 2 built**
-    (`c56ba33`, `a1b38c8` and Phase 2's commit; its §14), Phases 3 and 4 to come.
+    deactivation. Ten decisions, approved as recommended 2026-10-17; **Phases 0 to 3 built**
+    (`c56ba33`, `a1b38c8`, `961144e` and Phase 3's commit, with the reason-code scope fix `64b9cf7`
+    shipped alone before Phase 3; its §14), Phase 4 to come.
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -4021,9 +4110,9 @@ future non-bypassing role.
   and the axis E measurement and remedies, and the organisation-wide short circuit with its
   remedy, the read-path plan tests, and the optional follow-ups F1–F3), then the collaboration
   stage's database half (availability, notifications, requests, transfer notifications), and the
-  administration surface's Phases 0, 1 and 2.** 90 migrations applied (live and folder agree,
-  2026-10-24), 534 tests across 43 files; the full suite last passed 524/524 on 2026-10-23, before
-  Phase 2's ten tests.
+  administration surface's Phases 0 to 3, and the reason-code scope fix.** 92 migrations applied
+  (live and folder agree, 2026-10-24), 543 tests across 43 files; the full suite last passed 524/524
+  on 2026-10-23, before the nineteen tests added on 2026-10-24.
   The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
@@ -4072,7 +4161,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **534 tests across 43 files, roughly 38 minutes**:
+**Test suite:** `npm test` → `vitest run`. **543 tests across 43 files, roughly 38 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -4356,11 +4445,10 @@ reasoning behind the remaining items.
 index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
 2026-10-14):
 
-0. **The administration surface, Phases 3 and 4** (settings and catalogue upkeep; members),
-   approved 2026-10-17 in `docs/superpowers/plans/2026-10-17-administration-surface.md`; Phase 0 (the
-   audit gap), Phase 1 (roles and assignments) and Phase 2 (places, 2026-10-24) are built (its §14).
-   Confirm with the author before starting Phase 3. (The collaboration stage is built and pushed,
-   2026-10-17.)
+0. **The administration surface, Phase 4** (members), approved 2026-10-17 in
+   `docs/superpowers/plans/2026-10-17-administration-surface.md`; Phases 0 to 3 are built (its §14;
+   Phases 2 and 3 on 2026-10-24). Confirm with the author before starting Phase 4; then the full
+   suite. (The collaboration stage is built and pushed, 2026-10-17.)
 1. **The pharmacy fit-gap** when the author's stock list arrives, starting from
    `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md` (its §5 is the reading
    procedure). (The standing in-transit reconciliation is built:

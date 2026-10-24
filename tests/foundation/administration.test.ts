@@ -891,3 +891,257 @@ describe('Phase 2: places under concurrency', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Phase 3: organisation settings and catalogue upkeep. Settings need
+// configure_departments organisation-wide, within bounds held by CHECKs on the
+// columns; a reason code is edited or retired with configure_departments at its
+// place (organisation-wide for one with no place), and a system code not at all;
+// a category is edited with manage_item_catalogue organisation-wide.
+// ---------------------------------------------------------------------------
+
+async function settingsOf(client: PoolClient, orgId: string) {
+  const { rows } = await client.query(
+    `select backdating_window::text as backdating, transfer_ageing_threshold::text as ageing
+       from public.organisations where id = $1`, [orgId]);
+  return rows[0] as { backdating: string; ageing: string };
+}
+
+async function codeRow(client: PoolClient, id: string) {
+  const { rows } = await client.query(`select label, is_active from public.reason_codes where id = $1`, [id]);
+  return rows[0] as { label: string; is_active: boolean };
+}
+
+async function systemCode(client: PoolClient, orgId: string, code: string) {
+  const { rows } = await client.query(
+    `select id from public.reason_codes where org_id = $1 and code = $2 and is_system`, [orgId, code]);
+  return rows[0].id as string;
+}
+
+describe('Phase 3: organisation settings', () => {
+  it('configures the settings with configure_departments organisation-wide, a null keeping a setting, and audits it', async () => {
+    await withRollback(async (client) => {
+      const s = await adminScene(client, 'ST1');
+      const siteConfigurer = await addMember(client, s.orgId, ['configure_departments'], s.site);
+      await asUser(client, siteConfigurer, async () => {
+        const scoped = await expectRejection(client, `select public.configure_organisation('1 day'::interval, null)`);
+        expect(codeOf(scoped)).not.toBe('42883');
+        expect(codeOf(scoped)).toBe('42501');
+      });
+      await asUser(client, s.admin, async () => {
+        await client.query(`select public.configure_organisation('1 day'::interval, null)`);
+        expect(await settingsOf(client, s.orgId)).toEqual({ backdating: '1 day', ageing: '7 days' });
+        await client.query(`select public.configure_organisation(null, '2 days'::interval)`);
+      });
+      expect(await settingsOf(client, s.orgId)).toEqual({ backdating: '1 day', ageing: '2 days' });
+      const trail = await auditOf(client, s.orgId);
+      expect(trail.map((e) => e.action)).toEqual(['configure_organisation', 'configure_organisation']);
+      expect(trail).toContainEqual(expect.objectContaining({
+        entity_table: 'organisations', actor_user_id: s.admin,
+        before: { backdating_window: '72:00:00', transfer_ageing_threshold: '7 days' },
+        after: { backdating_window: '1 day', transfer_ageing_threshold: '7 days' } }));
+    });
+  });
+
+  it('holds the settings within bounds on every path, the owner included', async () => {
+    await withRollback(async (client) => {
+      const s = await adminScene(client, 'ST2');
+      await asUser(client, s.admin, async () => {
+        // The bounds themselves are allowed.
+        await client.query(`select public.configure_organisation('0'::interval, '1 hour'::interval)`);
+        await client.query(`select public.configure_organisation('30 days'::interval, '90 days'::interval)`);
+        for (const [backdating, ageing] of [
+          ['31 days', null], ['-1 hour', null], [null, '30 minutes'], [null, '91 days'],
+        ]) {
+          const error = await expectRejection(
+            client, `select public.configure_organisation($1::interval, $2::interval)`, [backdating, ageing]);
+          expect(codeOf(error), `${backdating} ${ageing}`).toBe('23514');
+        }
+      });
+      for (const sql of [
+        `update public.organisations set backdating_window = '31 days' where id = $1`,
+        `update public.organisations set transfer_ageing_threshold = '91 days' where id = $1`,
+      ]) {
+        const error = await expectRejection(client, sql, [s.orgId]);
+        expect(codeOf(error), sql).toBe('23514');
+      }
+      expect(await settingsOf(client, s.orgId)).toEqual({ backdating: '30 days', ageing: '90 days' });
+    });
+  });
+});
+
+describe('Phase 3: catalogue upkeep', () => {
+  it('retires a reason code so it no longer resolves for a new movement, and restores it', async () => {
+    await withRollback(async (client) => {
+      const s = await adminScene(client, 'RC1');
+      await asUser(client, s.admin, async () => {
+        const code = (await client.query(
+          `select public.create_reason_code('bench_use','Used at the bench','issued_for_use',null) as id`)).rows[0].id;
+        const item = await seedItem(client, 'RC1-ITEM');
+        await receive(client, item, s.lab, 10);
+        const issue = `select public.record_movement($1,$2,null,1,'issue','bench_use',null,null,$3)`;
+        await client.query(issue, [item, s.lab, randomUUID()]);
+
+        await client.query(`select public.set_reason_code_active($1,false)`, [code]);
+        const retired = await expectRejection(client, issue, [item, s.lab, randomUUID()]);
+        expect(retired.message).toMatch(/not an active reason code/);
+
+        await client.query(`select public.set_reason_code_active($1,true)`, [code]);
+        await client.query(issue, [item, s.lab, randomUUID()]);
+      });
+    });
+  });
+
+  it('edits a reason code with configure_departments at its place, organisation-wide for one with no place, and audits it', async () => {
+    await withRollback(async (client) => {
+      const s = await adminScene(client, 'RC2');
+      let pharmacyCode = '';
+      let labCode = '';
+      let orgCode = '';
+      await asUser(client, s.admin, async () => {
+        const make = `select public.create_reason_code($1,$2,'discarded',$3) as id`;
+        pharmacyCode = (await client.query(make, ['spill', 'Spilt', s.pharmacy])).rows[0].id;
+        labCode = (await client.query(make, ['spill', 'Spilt', s.lab])).rows[0].id;
+        orgCode = (await client.query(make, ['broken', 'Broken', null])).rows[0].id;
+      });
+      const pharmacyConfigurer = await addMember(client, s.orgId, ['configure_departments'], s.pharmacy);
+      const keeper = await addMember(client, s.orgId, ['manage_locations'], s.pharmacy);
+      await asUser(client, keeper, async () => {
+        const wrongKey = await expectRejection(client, `select public.update_reason_code($1,'Spilled')`, [pharmacyCode]);
+        expect(codeOf(wrongKey)).not.toBe('42883');
+        expect(codeOf(wrongKey)).toBe('42501');
+      });
+      await asUser(client, pharmacyConfigurer, async () => {
+        await client.query(`select public.update_reason_code($1,'Spilled')`, [pharmacyCode]);
+        await client.query(`select public.set_reason_code_active($1,false)`, [pharmacyCode]);
+        for (const other of [labCode, orgCode]) {
+          for (const sql of [`select public.update_reason_code($1,'Mine now')`, `select public.set_reason_code_active($1,false)`]) {
+            const error = await expectRejection(client, sql, [other]);
+            expect(codeOf(error), sql).toBe('42501');
+          }
+        }
+      });
+      await asUser(client, s.admin, async () => {
+        await client.query(`select public.update_reason_code($1,'Broken in use')`, [orgCode]);
+      });
+      expect(await codeRow(client, pharmacyCode)).toEqual({ label: 'Spilled', is_active: false });
+      expect(await codeRow(client, labCode)).toEqual({ label: 'Spilt', is_active: true });
+      expect(await codeRow(client, orgCode)).toEqual({ label: 'Broken in use', is_active: true });
+      const trail = await auditOf(client, pharmacyCode);
+      expect(trail).toContainEqual(expect.objectContaining({
+        action: 'update_reason_code', actor_user_id: pharmacyConfigurer,
+        before: { label: 'Spilt' }, after: { label: 'Spilled' } }));
+      expect(trail).toContainEqual(expect.objectContaining({
+        action: 'set_reason_code_active', before: { is_active: true }, after: { is_active: false } }));
+    });
+  });
+
+  it('refuses to relabel or retire a system reason code', async () => {
+    await withRollback(async (client) => {
+      const s = await adminScene(client, 'RC3');
+      const used = await systemCode(client, s.orgId, 'used');
+      await asUser(client, s.admin, async () => {
+        for (const sql of [`select public.update_reason_code($1,'Consumed')`, `select public.set_reason_code_active($1,false)`]) {
+          const error = await expectRejection(client, sql, [used]);
+          expect(codeOf(error), sql).not.toBe('42883');
+          expect(codeOf(error), sql).toBe('42501');
+        }
+      });
+      expect(await codeRow(client, used)).toEqual({ label: 'Used', is_active: true });
+    });
+  });
+
+  it('edits a category with manage_item_catalogue organisation-wide, and an excluded one leaves the directory', async () => {
+    await withRollback(async (client) => {
+      const s = await adminScene(client, 'CT1');
+      let category = '';
+      let item = '';
+      await asUser(client, s.admin, async () => {
+        category = (await client.query(`select public.create_item_category('Consumables') as id`)).rows[0].id;
+        await client.query(`select public.create_item_category('Controlled')`);
+        item = await seedItem(client, 'CT1-ITEM', 'quantity', { categoryId: category });
+        await receive(client, item, s.pharmacy, 5);
+      });
+      const directory = `select location_id from public.list_item_availability($1,null,50)`;
+      await asUser(client, s.admin, async () => {
+        expect((await client.query(directory, [item])).rows.map((r) => r.location_id)).toContain(s.pharmacy);
+      });
+
+      const siteCataloguer = await addMember(client, s.orgId, ['manage_item_catalogue'], s.site);
+      await asUser(client, siteCataloguer, async () => {
+        const scoped = await expectRejection(client, `select public.update_item_category($1,null,true)`, [category]);
+        expect(codeOf(scoped)).not.toBe('42883');
+        expect(codeOf(scoped)).toBe('42501');
+      });
+      await asUser(client, s.admin, async () => {
+        await client.query(`select public.update_item_category($1,null,true)`, [category]);
+        // An excluded category's item answers exactly as an absent one.
+        const excluded = await expectRejection(client, directory, [item]);
+        expect(codeOf(excluded)).toBe('42704');
+        const taken = await expectRejection(client, `select public.update_item_category($1,'Controlled',null)`, [category]);
+        expect(codeOf(taken)).toBe('23505');
+        await client.query(`select public.update_item_category($1,'Clinical consumables',false)`, [category]);
+        expect((await client.query(directory, [item])).rows.map((r) => r.location_id)).toContain(s.pharmacy);
+      });
+      const trail = await auditOf(client, category);
+      expect(trail.map((e) => e.action).sort())
+        .toEqual(['create_item_category', 'update_item_category', 'update_item_category']);
+      expect(trail).toContainEqual(expect.objectContaining({
+        action: 'update_item_category',
+        before: { name: 'Consumables', excluded_from_availability: false },
+        after: { name: 'Consumables', excluded_from_availability: true } }));
+    });
+  });
+
+  it('changes nothing and records nothing when settings, a code or a category are already as asked', async () => {
+    await withRollback(async (client) => {
+      const s = await adminScene(client, 'NC1');
+      let code = '';
+      let category = '';
+      await asUser(client, s.admin, async () => {
+        code = (await client.query(
+          `select public.create_reason_code('spill','Spilt','discarded',null) as id`)).rows[0].id;
+        category = (await client.query(`select public.create_item_category('Consumables') as id`)).rows[0].id;
+        await client.query(`select public.configure_organisation(null, null)`);
+        await client.query(`select public.configure_organisation('72 hours'::interval, '7 days'::interval)`);
+        await client.query(`select public.update_reason_code($1,'Spilt')`, [code]);
+        await client.query(`select public.set_reason_code_active($1,true)`, [code]);
+        await client.query(`select public.update_item_category($1,null,null)`, [category]);
+        await client.query(`select public.update_item_category($1,'Consumables',false)`, [category]);
+      });
+      expect(await actions(client, s.orgId)).toEqual([]);
+      expect(await actions(client, code)).toEqual(['create_reason_code']);
+      expect(await actions(client, category)).toEqual(['create_item_category']);
+    });
+  });
+
+  it("refuses another organisation's reason code or category to every catalogue function exactly as an absent one", async () => {
+    await withRollback(async (client) => {
+      const victim = await adminScene(client, 'CT7V');
+      let theirCode = '';
+      let theirCategory = '';
+      await asUser(client, victim.admin, async () => {
+        theirCode = (await client.query(
+          `select public.create_reason_code('spill','Spilt','discarded',null) as id`)).rows[0].id;
+        theirCategory = (await client.query(`select public.create_item_category('Theirs') as id`)).rows[0].id;
+      });
+      const me = await adminScene(client, 'CT7A');
+      await asUser(client, me.admin, async () => {
+        const cases: Array<[string, string]> = [
+          [`select public.update_reason_code($1,'Mine')`, theirCode],
+          [`select public.set_reason_code_active($1,false)`, theirCode],
+          [`select public.update_item_category($1,'Mine',true)`, theirCategory],
+        ];
+        for (const [sql, id] of cases) {
+          const foreign = await expectRejection(client, sql, [id]);
+          const absent = await expectRejection(client, sql, [randomUUID()]);
+          expect(codeOf(foreign), sql).not.toBe('42883');
+          expect(codeOf(foreign), sql).toBe('42704');
+          expect(foreign.message, sql).toBe(absent.message);
+        }
+      });
+      expect(await codeRow(client, theirCode)).toEqual({ label: 'Spilt', is_active: true });
+      expect(await actions(client, theirCategory)).toEqual(['create_item_category']);
+    });
+  });
+});

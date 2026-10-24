@@ -147,6 +147,10 @@ const TEMPLATES = {
   'public.set_location_private': [[E('dept'), true]],
   'public.deactivate_location': [[E('dept')]],
   'public.reactivate_location': [[E('placeInactive')]],
+  // Administration surface, Phase 3 (20261024110000).
+  'public.update_reason_code': [[E('reasonCode'), 'Probe relabel']],
+  'public.set_reason_code_active': [[E('reasonCode'), false]],
+  'public.update_item_category': [[E('category'), 'Probe renamed', true]],
   // The positive controls, created inside the transaction (CONTROLS below).
   'public.t8_probe_leaky_read': [[E('itemQty')]],
   'public.t8_probe_leaky_oracle': [[E('itemQty')]],
@@ -156,6 +160,7 @@ const TEMPLATES = {
 // Client-callable definer functions that take no identifier at all. The
 // catalogue must confirm it (no uuid parameter), or the probe fails.
 const NO_IDENTIFIER = [
+  'public.configure_organisation',
   'public.create_item_category',
   'public.create_role',
   'public.create_unit_of_measure',
@@ -515,6 +520,9 @@ async function seedOrg(q, asOwner, asUser, tag) {
   o.rcIssued = await code('ISS', 'issued_for_use');
   o.rcDiscarded = await code('DIS', 'discarded');
   o.rcTransferred = await code('TRN', 'transferred');
+  // A custom code by its id, for the reason-code upkeep functions (Phase 3).
+  o.reasonCode = await one(
+    `select public.create_reason_code($1, 'Probe', 'adjusted', $2) as id`, [`PR-${tag}-ADJ`, o.site]);
   o.batch = await one(`select public.create_batch($1, $2, '2099-01-31') as id`, [o.itemBatch, `LOT-${tag}`]);
   o.batchBS = await one(`select public.create_batch($1, $2, '2099-01-31') as id`, [o.itemBS, `LOT-${tag}-BS`]);
   const serial = (s) => one('select public.create_serial($1, $2) as id', [o.itemSerial, s]);

@@ -5,8 +5,8 @@ Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUT
 
 **Status:** **approved 2026-10-17** (the author: "Approve the administration surface plan Q1-Q10 as
 recommended. Build Phase 0 first and alone, then phases 1-4 in order, test-first, one migration and
-commit per phase. Do not push."); **Phases 0, 1 and 2 built** (§14); Phases 3 and 4 to come. Phase 2
-not pushed.
+commit per phase. Do not push."); **Phases 0 to 3 built** (§14); Phase 4 to come. Phases 2 and 3 not
+pushed.
 **Date:** 2026-10-17
 **Source:** the author's "continue working on steward" after the collaboration stage was pushed. The
 pharmacy fit-gap still waits for the stock list. Every fact in §2 was read from the live catalogue on
@@ -120,7 +120,7 @@ relocation entry (design 6.1), and it needs its own plan.
 | Function | Rule |
 |---|---|
 | `configure_organisation(backdating_window, transfer_ageing_threshold)` | `configure_departments` organisation-wide (Q7). Bounds as CHECKs on the columns, so they hold on every path: backdating window 0 to 30 days; ageing threshold 1 hour to 90 days. A null argument leaves that setting unchanged. |
-| `update_reason_code(code, label)` | `configure_departments` at the code's place, or organisation-wide for an organisation-level code. System codes are refused by the existing trigger. |
+| `update_reason_code(code, label)` | `configure_departments` at the code's place, or organisation-wide for an organisation-level code. System codes are refused by the existing trigger (**built: refused by the function**; the trigger does not cover a label or retirement, §14). |
 | `set_reason_code_active(code, active)` | The same rule. A retired code stops resolving for new movements (the resolver reads `is_active`); history keeps it. |
 | `update_item_category(category, name, excluded_from_availability)` | `manage_item_catalogue` organisation-wide; categories are organisation-wide. Excluding a category removes its items from the availability directory at once. |
 
@@ -270,6 +270,31 @@ tooling.
 
   Verified: the file 25/25, structural 65/65, the probe (54 client-callable definer functions, 17
   internal, 137 slots, 0 findings). The full suite waits for Phases 3 and 4 (§11).
+- **Before Phase 3, a security fix shipped alone** (`64b9cf7`, migration
+  `20261024100000_reason_code_scope.sql`; the author's decision, 2026-10-24): `create_reason_code`
+  with no location called `has_permission('configure_departments', NULL)`, which means "held
+  anywhere", so a member holding the key at one site could create a code that resolves at every
+  location (reproduced live). Task 8 A5's class, missed there. A code with no location now needs the
+  key organisation-wide. A scan of every `has_permission` call found no other that can take a null
+  scope unchecked. One test in `tests/inventory/reason-codes.test.ts`, red on the defect itself.
+- **Phase 3** (migration `20261024110000_settings_and_catalogue.sql`): `configure_organisation`,
+  `update_reason_code`, `set_reason_code_active`, `update_item_category`, and the bounds as CHECKs on
+  `organisations` (the ageing threshold's bound replaces its positive check, which it contains). 8
+  tests in `tests/foundation/administration.test.ts`, red first. **Deviations, each with its reason:**
+  1. **System reason codes are refused by the functions** (42501), not by the trigger as §6 says:
+     `protect_system_reason_codes` guards only a change of system type, a demotion and a delete
+     (read live). The trigger is left alone; no client reaches `reason_codes` except through these
+     functions.
+  2. **`update_item_category` takes nulls as "keep"**, as `update_role` does; `update_reason_code`
+     and `set_reason_code_active` refuse a null (22023), each having one field.
+  3. **No lock against a movement resolving a code while it is retired**: such a movement commits
+     with the code as it would have a moment earlier, and no invariant forbids a movement with a
+     since-retired code (argued in the migration header).
+
+  Verified: the file 33/33, structural 65/65, the files touching settings and reason codes
+  (reason codes, ledger rules, spec conformance, transfers) 79/79, the probe (58 client-callable
+  definer functions, 5 take no identifier, 17 internal, 140 slots, 0 findings). The full suite waits
+  for Phase 4 (§11).
 
 ---
 
