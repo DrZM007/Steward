@@ -593,7 +593,6 @@ describe('structural invariants', () => {
     const FROZEN_UNCOMMENTED = [
       'public.begin_owner_elevation',
       'public.create_batch',
-      'public.create_reason_code',
       'public.create_serial',
       'steward_private.block_disposed_serial_revival',
       'steward_private.current_org_id',

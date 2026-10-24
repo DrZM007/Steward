@@ -135,6 +135,56 @@ describe('reason codes', () => {
     });
   });
 
+  it('needs configure_departments organisation-wide for a code with no location', async () => {
+    // A code with no location applies at every location of the organisation,
+    // so creating one is organisation configuration. has_permission(key,
+    // NULL) means "held anywhere", so until 20261024100000 a member holding
+    // the key at one site could create one: Task 8 A5's class, missed here.
+    await withRollback(async (client) => {
+      const admin = await seedWith(client, ['configure_departments', 'manage_locations']);
+      let site = '';
+      await asUser(client, admin.userId, async () => {
+        const s = await client.query(
+          `select public.create_location(null,'site','Site','Africa/Johannesburg') as id`,
+        );
+        site = s.rows[0].id;
+      });
+      const scoped = randomUUID();
+      await client.query(
+        `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)`,
+        [admin.orgId, scoped],
+      );
+      const { rows: role } = await client.query(
+        `insert into public.roles (org_id,name,permissions)
+         values ($1,'Site configurer','{configure_departments}') returning id`,
+        [admin.orgId],
+      );
+      await client.query(
+        `insert into public.role_assignments (org_id,user_id,role_id,scope_location_id)
+         values ($1,$2,$3,$4)`,
+        [admin.orgId, scoped, role[0].id, site],
+      );
+      await asUser(client, scoped, async () => {
+        // At its own site, yes.
+        await client.query(
+          `select public.create_reason_code('site_use','Site use','issued_for_use',$1)`,
+          [site],
+        );
+        const everywhere = await expectRejection(
+          client,
+          `select public.create_reason_code('everywhere','Everywhere','issued_for_use',null)`,
+        );
+        expect((everywhere as Error & { code?: string }).code).toBe('42501');
+      });
+      const { rows } = await client.query(
+        `select code from public.reason_codes
+          where org_id = $1 and code in ('site_use','everywhere') order by code`,
+        [admin.orgId],
+      );
+      expect(rows.map((r) => r.code)).toEqual(['site_use']);
+    });
+  });
+
   it('rejects a duplicate code within one organisation', async () => {
     await withRollback(async (client) => {
       const { userId } = await seedWith(client, ['configure_departments']);
