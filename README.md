@@ -61,8 +61,9 @@ requests and approvals fulfilled through transfers, and in-app notifications.
 Roles and their assignments can be administered by the organisation, every role change is audited,
 and no change can leave an organisation without an administrator. Places can be renamed, hidden
 from discovery, deactivated and reactivated; the organisation's settings set within bounds; reason
-codes relabelled and retired; categories renamed and excluded from discovery; each change audited.
-There are 92 migrations and 543 tests. The interface is still to come.
+codes relabelled and retired; categories renamed and excluded from discovery; members deactivated
+and reactivated; each change audited.
+There are 93 migrations and 550 tests. The interface is still to come.
 A starter brand identity is in `brand/`.
 
 "Steward" is a working name. It has not been cleared as a trade mark, and a knockout search

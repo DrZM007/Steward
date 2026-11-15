@@ -5,8 +5,7 @@ Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUT
 
 **Status:** **approved 2026-10-17** (the author: "Approve the administration surface plan Q1-Q10 as
 recommended. Build Phase 0 first and alone, then phases 1-4 in order, test-first, one migration and
-commit per phase. Do not push."); **Phases 0 to 3 built** (§14); Phase 4 to come. Phases 2 and 3 not
-pushed.
+commit per phase. Do not push."); **all five phases built** (§14). Phase 4 not pushed.
 **Date:** 2026-10-17
 **Source:** the author's "continue working on steward" after the collaboration stage was pushed. The
 pharmacy fit-gap still waits for the stock list. Every fact in §2 was read from the live catalogue on
@@ -295,6 +294,27 @@ tooling.
   (reason codes, ledger rules, spec conformance, transfers) 79/79, the probe (58 client-callable
   definer functions, 5 take no identifier, 17 internal, 140 slots, 0 findings). The full suite waits
   for Phase 4 (§11).
+- **Phase 4** (migration `20261115090000_members.sql`): `deactivate_member` and `reactivate_member`. 7
+  tests in `tests/foundation/administration.test.ts`, red first, one a committed concurrency test
+  (sentinel organisation `…ad03`, administrators `…ad3a` and `…ad3b`, reset each run). **Deviations,
+  each with its reason:**
+  1. **Reactivation is a grant** (the author, 2026-11-15, on the recommendation): it restores the
+     member's assignments as they were, so the reactivator must hold every key they carry at each
+     assignment's scope, as `assign_role` requires (spec 7.5). Without it, a holder of `manage_users`
+     alone could restore a full administrator.
+  2. **No self-deactivation** (the author, 2026-11-15): every deactivation involves a second person,
+     and the audit entry and the lock-out guard both read the caller's organisation from an active
+     membership.
+  3. **No reactivation of a member active in another organisation** (55000, mine): `current_org_id`
+     refuses a member active in two, so it would lock them out of both.
+  4. **Deactivation takes the admin lock** (Phase 1's refinement): two administrators deactivating each
+     other cannot both succeed. **Negative control**: with the lock removed (a variant generated from
+     the live definition, then the saved definition restored and compared byte for byte), the race
+     test failed: the second call never waited.
+
+  Verified: the file 40/40, structural 65/65 (first run under vitest 4.1.12), the probe (60
+  client-callable definer functions, 17 internal, 142 slots, 0 findings), and **the full suite
+  550/550 across 43 files** (2,490 s, 2026-11-15, vitest 4.1.12), closing the plan's §11.
 
 ---
 

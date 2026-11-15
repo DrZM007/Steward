@@ -151,6 +151,9 @@ const TEMPLATES = {
   'public.update_reason_code': [[E('reasonCode'), 'Probe relabel']],
   'public.set_reason_code_active': [[E('reasonCode'), false]],
   'public.update_item_category': [[E('category'), 'Probe renamed', true]],
+  // Administration surface, Phase 4 (20261115090000).
+  'public.deactivate_member': [[E('member')]],
+  'public.reactivate_member': [[E('memberInactive')]],
   // The positive controls, created inside the transaction (CONTROLS below).
   'public.t8_probe_leaky_read': [[E('itemQty')]],
   'public.t8_probe_leaky_oracle': [[E('itemQty')]],
@@ -290,7 +293,7 @@ async function probe(client) {
     const parts = tableRows.filter((r) => r.has_org && r.has_id)
       .map((r) => `select id::text as id from public.${r.t} where org_id = $1`);
     const { rows } = await q(parts.join(' union all '), [org.org]);
-    return new Set(rows.map((r) => r.id).concat(org.org, org.user, org.member));
+    return new Set(rows.map((r) => r.id).concat(org.org, org.user, org.member, org.memberInactive));
   };
   const aIds = await idsOf(A);
   const bIds = await idsOf(B);
@@ -474,11 +477,14 @@ async function probe(client) {
 
 /** Seeds one organisation holding one of every entity kind. */
 async function seedOrg(q, asOwner, asUser, tag) {
-  const o = { org: randomUUID(), user: randomUUID(), member: randomUUID() };
+  const o = { org: randomUUID(), user: randomUUID(), member: randomUUID(), memberInactive: randomUUID() };
   await asOwner();
   await q('insert into public.organisations (id, name) values ($1, $2)', [o.org, `Probe ${tag}`]);
-  await q('insert into public.memberships (org_id, user_id, is_active) values ($1, $2, true), ($1, $3, true)',
-    [o.org, o.user, o.member]);
+  // A deactivated member as well, so a reactivation reaches its real path
+  // (administration surface, Phase 4).
+  await q(`insert into public.memberships (org_id, user_id, is_active)
+           values ($1, $2, true), ($1, $3, true), ($1, $4, false)`,
+    [o.org, o.user, o.member, o.memberInactive]);
   const everything = await q(
     `insert into public.roles (org_id, name, permissions)
      values ($1, 'Everything', enum_range(null::public.permission_key)) returning id`, [o.org]);

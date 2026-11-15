@@ -735,14 +735,14 @@ async function placesRaceOrg(setup: PoolClient) {
     [PLACES_RACE_ORG_ID, PLACES_RACE_ADMIN, role.rows[0].id]);
 }
 
-/** A connection inside an open transaction, acting as the race administrator. */
-async function begunAsRaceAdmin() {
+/** A connection inside an open transaction, acting as `user` (the places race administrator by default). */
+async function begunAsRaceAdmin(user: string = PLACES_RACE_ADMIN) {
   const cx = await pool.connect();
   const pid = (await cx.query('select pg_backend_pid() as pid')).rows[0].pid as number;
   await cx.query('begin');
   await cx.query('set local role authenticated');
   await cx.query(`select set_config('request.jwt.claims',$1,true)`,
-    [JSON.stringify({ sub: PLACES_RACE_ADMIN, role: 'authenticated' })]);
+    [JSON.stringify({ sub: user, role: 'authenticated' })]);
   return { cx, pid };
 }
 
@@ -780,9 +780,14 @@ async function blockedOnLock(setup: PoolClient, pid: number) {
  * rolls `second` back whatever it did. Awaiting both together would deadlock
  * the TEST, not exercise the code.
  */
-async function race(setup: PoolClient, first: [string, unknown[]], second: [string, unknown[]]) {
-  const a = await begunAsRaceAdmin();
-  const b = await begunAsRaceAdmin();
+async function race(
+  setup: PoolClient,
+  first: [string, unknown[]],
+  second: [string, unknown[]],
+  users: [string, string] = [PLACES_RACE_ADMIN, PLACES_RACE_ADMIN],
+) {
+  const a = await begunAsRaceAdmin(users[0]);
+  const b = await begunAsRaceAdmin(users[1]);
   let pending: Promise<string> | null = null;
   try {
     await a.cx.query(first[0], first[1]);
@@ -1143,5 +1148,215 @@ describe('Phase 3: catalogue upkeep', () => {
       expect(await codeRow(client, theirCode)).toEqual({ label: 'Spilt', is_active: true });
       expect(await actions(client, theirCategory)).toEqual(['create_item_category']);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 4: members. Deactivation needs manage_users organisation-wide, never
+// of oneself (the author, 2026-11-15), and is held to the lock-out guard under
+// the admin lock. Reactivation restores the member's assignments, so it is a
+// grant: the reactivator must hold every key they carry at its scope
+// (assign_role's rule; the author, 2026-11-15). A member already active in
+// another organisation is not reactivated, since current_org_id refuses a
+// member active in two.
+// ---------------------------------------------------------------------------
+
+async function membershipOf(client: PoolClient, orgId: string, userId: string) {
+  const { rows } = await client.query(
+    `select id, is_active from public.memberships where org_id = $1 and user_id = $2`, [orgId, userId]);
+  return rows[0] as { id: string; is_active: boolean };
+}
+
+async function assignmentsOf(client: PoolClient, userId: string) {
+  const { rows } = await client.query(`select id from public.role_assignments where user_id = $1 order by id`, [userId]);
+  return rows.map((r) => r.id as string);
+}
+
+describe('Phase 4: members', () => {
+  it('deactivates a member with manage_users organisation-wide: their next call is refused, their assignments kept, and reactivation restores them', async () => {
+    await withRollback(async (client) => {
+      const s = await adminScene(client, 'MB1');
+      const keeper = await addMember(client, s.orgId, ['manage_locations'], s.pharmacy);
+      const siteAdmin = await addMember(client, s.orgId, ['manage_users'], s.site);
+      const before = await assignmentsOf(client, keeper);
+      await asUser(client, siteAdmin, async () => {
+        const scoped = await expectRejection(client, `select public.deactivate_member($1)`, [keeper]);
+        expect(codeOf(scoped)).not.toBe('42883');
+        expect(codeOf(scoped)).toBe('42501');
+      });
+      await asUser(client, s.admin, async () => {
+        await client.query(`select public.deactivate_member($1)`, [keeper]);
+      });
+      await asUser(client, keeper, async () => {
+        const refused = await expectRejection(client, `select public.create_location($1,'storage','Shelf',null)`, [s.pharmacy]);
+        expect(codeOf(refused)).toBe('42501');
+        const { rows } = await client.query(`select count(*)::int as n from public.locations`);
+        expect(rows[0].n).toBe(0);
+      });
+      expect(await assignmentsOf(client, keeper)).toEqual(before);
+
+      await asUser(client, s.admin, async () => {
+        await client.query(`select public.reactivate_member($1)`, [keeper]);
+      });
+      await asUser(client, keeper, async () => {
+        await client.query(`select public.create_location($1,'storage','Shelf',null)`, [s.pharmacy]);
+      });
+      const membership = await membershipOf(client, s.orgId, keeper);
+      expect(membership.is_active).toBe(true);
+      const trail = await auditOf(client, membership.id);
+      expect(trail.map((e) => e.action).sort()).toEqual(['deactivate_member', 'reactivate_member']);
+      expect(trail).toContainEqual(expect.objectContaining({
+        action: 'deactivate_member', entity_table: 'memberships', actor_user_id: s.admin,
+        before: { user_id: keeper, is_active: true }, after: { user_id: keeper, is_active: false } }));
+    });
+  });
+
+  it('refuses to deactivate oneself, or the last organisation-wide administrator', async () => {
+    await withRollback(async (client) => {
+      const s = await adminScene(client, 'MB2');
+      const usersOnly = await addMember(client, s.orgId, ['manage_users'], null);
+      await asUser(client, s.admin, async () => {
+        const self = await expectRejection(client, `select public.deactivate_member($1)`, [s.admin]);
+        expect(codeOf(self)).not.toBe('42883');
+        expect(codeOf(self)).toBe('42501');
+      });
+      await asUser(client, usersOnly, async () => {
+        // The administrator is the only organisation-wide holder of manage_roles.
+        const last = await expectRejection(client, `select public.deactivate_member($1)`, [s.admin]);
+        expect(codeOf(last)).toBe('55000');
+      });
+      await asUser(client, s.admin, async () => {
+        // manage_users stays held by the administrator: allowed.
+        await client.query(`select public.deactivate_member($1)`, [usersOnly]);
+      });
+      expect((await membershipOf(client, s.orgId, s.admin)).is_active).toBe(true);
+      expect((await membershipOf(client, s.orgId, usersOnly)).is_active).toBe(false);
+    });
+  });
+
+  it("reactivates a member only for a reactivator holding every key of the member's assignments at its scope", async () => {
+    await withRollback(async (client) => {
+      const s = await adminScene(client, 'MB3');
+      const target = await addMember(client, s.orgId, ['adjust_stock'], s.pharmacy);
+      // manage_users organisation-wide, and adjust_stock at the lab only.
+      const labAdmin = await member(client, s.orgId);
+      await ownerAssign(client, s.orgId, labAdmin, await ownerRole(client, s.orgId, 'Users', ['manage_users']), null);
+      await ownerAssign(client, s.orgId, labAdmin, await ownerRole(client, s.orgId, 'Adjust', ['adjust_stock']), s.lab);
+      // manage_users organisation-wide, and adjust_stock at the site above the pharmacy.
+      const siteAdjuster = await member(client, s.orgId);
+      await ownerAssign(client, s.orgId, siteAdjuster, await ownerRole(client, s.orgId, 'Users 2', ['manage_users']), null);
+      await ownerAssign(client, s.orgId, siteAdjuster, await ownerRole(client, s.orgId, 'Adjust 2', ['adjust_stock']), s.site);
+
+      await asUser(client, s.admin, async () => {
+        await client.query(`select public.deactivate_member($1)`, [target]);
+      });
+      await asUser(client, labAdmin, async () => {
+        const missing = await expectRejection(client, `select public.reactivate_member($1)`, [target]);
+        expect(codeOf(missing)).not.toBe('42883');
+        expect(codeOf(missing)).toBe('42501');
+        expect(missing.message).toMatch(/adjust_stock/);
+      });
+      expect((await membershipOf(client, s.orgId, target)).is_active).toBe(false);
+      await asUser(client, siteAdjuster, async () => {
+        await client.query(`select public.reactivate_member($1)`, [target]);
+      });
+      expect((await membershipOf(client, s.orgId, target)).is_active).toBe(true);
+    });
+  });
+
+  it('refuses to reactivate a member who is active in another organisation', async () => {
+    await withRollback(async (client) => {
+      const s = await adminScene(client, 'MB4');
+      const elsewhere = await adminScene(client, 'MB4E');
+      const mover = await member(client, elsewhere.orgId);
+      await client.query(`insert into public.memberships (org_id,user_id,is_active) values ($1,$2,false)`, [s.orgId, mover]);
+      await asUser(client, s.admin, async () => {
+        const twice = await expectRejection(client, `select public.reactivate_member($1)`, [mover]);
+        expect(codeOf(twice)).not.toBe('42883');
+        expect(codeOf(twice)).toBe('55000');
+      });
+      expect((await membershipOf(client, s.orgId, mover)).is_active).toBe(false);
+    });
+  });
+
+  it('changes nothing and records nothing when a member is already as asked', async () => {
+    await withRollback(async (client) => {
+      const s = await adminScene(client, 'MB5');
+      const user = await addMember(client, s.orgId, ['view_reports'], null);
+      await asUser(client, s.admin, async () => {
+        await client.query(`select public.reactivate_member($1)`, [user]);
+        await client.query(`select public.deactivate_member($1)`, [user]);
+        await client.query(`select public.deactivate_member($1)`, [user]);
+      });
+      expect(await actions(client, (await membershipOf(client, s.orgId, user)).id)).toEqual(['deactivate_member']);
+    });
+  });
+
+  it("refuses another organisation's member to every member function exactly as an absent one", async () => {
+    await withRollback(async (client) => {
+      const victim = await adminScene(client, 'MB6V');
+      const theirs = await addMember(client, victim.orgId, ['view_reports'], null);
+      const me = await adminScene(client, 'MB6A');
+      await asUser(client, me.admin, async () => {
+        for (const sql of [`select public.deactivate_member($1)`, `select public.reactivate_member($1)`]) {
+          const foreign = await expectRejection(client, sql, [theirs]);
+          const absent = await expectRejection(client, sql, [randomUUID()]);
+          expect(codeOf(foreign), sql).not.toBe('42883');
+          expect(codeOf(foreign), sql).toBe('42704');
+          expect(foreign.message, sql).toBe(absent.message);
+        }
+      });
+      expect((await membershipOf(client, victim.orgId, theirs)).is_active).toBe(true);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 4 under concurrency: two administrators deactivating each other at
+// once. The admin lock makes the second wait; it then finds itself
+// deactivated, or the guard refuses it. A fixed organisation, reset each run.
+// ---------------------------------------------------------------------------
+
+const MEMBERS_RACE_ORG_ID = '00000000-0000-4000-8000-00000000ad03';
+const MEMBERS_RACE_A = '00000000-0000-4000-8000-00000000ad3a';
+const MEMBERS_RACE_B = '00000000-0000-4000-8000-00000000ad3b';
+
+describe('Phase 4: members under concurrency', () => {
+  it('lets only one of two administrators deactivate the other at the same time', async () => {
+    const setup = await pool.connect();
+    try {
+      await setup.query(
+        `insert into public.organisations (id,name) values ($1,'Members race harness') on conflict (id) do nothing`,
+        [MEMBERS_RACE_ORG_ID]);
+      for (const u of [MEMBERS_RACE_A, MEMBERS_RACE_B]) {
+        await setup.query(
+          `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)
+           on conflict (org_id,user_id) do update set is_active = true`,
+          [MEMBERS_RACE_ORG_ID, u]);
+      }
+      await setup.query(`delete from public.role_assignments where org_id = $1`, [MEMBERS_RACE_ORG_ID]);
+      let role = await setup.query(`select id from public.roles where org_id = $1 and name = 'Admins'`, [MEMBERS_RACE_ORG_ID]);
+      if (role.rowCount === 0) {
+        role = await setup.query(
+          `insert into public.roles (org_id,name,permissions)
+           values ($1,'Admins',enum_range(null::public.permission_key)) returning id`,
+          [MEMBERS_RACE_ORG_ID]);
+      }
+      for (const u of [MEMBERS_RACE_A, MEMBERS_RACE_B]) {
+        await setup.query(`insert into public.role_assignments (org_id,user_id,role_id) values ($1,$2,$3)`,
+          [MEMBERS_RACE_ORG_ID, u, role.rows[0].id]);
+      }
+
+      const outcome = await race(setup,
+        [`select public.deactivate_member($1)`, [MEMBERS_RACE_B]],
+        [`select public.deactivate_member($1)`, [MEMBERS_RACE_A]],
+        [MEMBERS_RACE_A, MEMBERS_RACE_B]);
+      expect(outcome).toMatch(/^(42501|55000) /);
+      const { rows } = await setup.query(
+        `select user_id from public.memberships where org_id = $1 and is_active`, [MEMBERS_RACE_ORG_ID]);
+      expect(rows.map((r) => r.user_id)).toEqual([MEMBERS_RACE_A]);
+    } finally {
+      setup.release();
+    }
   });
 });

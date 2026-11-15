@@ -7,6 +7,70 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
+## 2026-11-15 17:50 SAST — Part 7: steward-dev restored; administration Phase 4 built
+
+Session: "Steward — Part 7", resumed 2026-11-15 after three weeks idle, continuing from its own
+2026-10-24 16:00 entry below. Not a handoff: the running record. Read this entry, then §14 of
+`docs/superpowers/plans/2026-10-17-administration-surface.md`.
+
+### 1. Where things stand
+
+**The administration surface is complete** (Phases 0 to 4). Phase 4 was built on "Start administration
+Phase 4 (members), test-first, one migration and commit. Do not push."
+
+State, verified by commands run on 2026-11-15:
+
+- Meanwhile (not this session): Phases 2 and 3 and the fix were pushed, and PR #1 (vitest 3 to 4.1.12,
+  npm audit fix, dev tooling only) was merged; `origin/master` at `e91e0bb`. That PR's commit said the
+  suite had not been run under vitest 4. It now has (below).
+- **steward-dev had paused** (`INACTIVE`): the keepalive logged OK on 11-09 and FAIL from 11-12 (and
+  once on 11-02). Restored on the author's "Restore it" with the Supabase connector's
+  `restore_project`; it answered within about five minutes, 92 migrations and 27 MB intact.
+- Migration `20261115090000_members.sql` applied: **93 live, 93 files**. Phase 4's commit is
+  **local**; origin is at `e91e0bb`.
+- `tests/foundation/administration.test.ts` 40/40 (7 new), structural 65/65; the probe, alone: 60
+  client-callable definer functions, 17 internal, 142 slots pass, 0 findings, exit 0; **the full suite
+  550/550 across 43 files** (2,490 s, vitest 4.1.12), run alone after the probe.
+
+### 2. What was built
+
+`deactivate_member` (`manage_users` organisation-wide; never oneself; the lock-out guard under the
+admin lock; assignments kept, the member's next call refused) and `reactivate_member` (`manage_users`
+organisation-wide and every key of the member's assignments held at each assignment's scope; refused
+for a member active in another organisation). Both audited, idempotent by state, a foreign member
+answering as an absent one. The probe seeds an inactive member; the race helpers take the acting users.
+
+### 3. Decisions, each with its reason
+
+- **Reactivation is a grant** (the author, 2026-11-15, asked before any test was written): it restores
+  assignments, so `assign_role`'s rule applies; otherwise a holder of `manage_users` alone could
+  restore a full administrator.
+- **No self-deactivation** (the author, 2026-11-15): a second person for every deactivation; the
+  caller's audit entry and the guard need the caller's active membership.
+- **No reactivation of a member active elsewhere** (mine): `current_org_id` refuses a member active in
+  two organisations, so it would lock them out of both. It tells the reactivator only that the member is
+  active somewhere else, about their own member.
+- **The race test's negative control** (mine): with the admin lock removed, the second call never waited
+  and the test failed; the saved definition was re-applied and compared byte for byte.
+
+### 4. Open questions and decisions awaiting the author
+
+1. **Push** Phase 4's commit (secrets scan with a positive control first).
+2. **A structural barrier for `has_permission(key, NULL)`** (the 2026-10-24 entry, §5.2): its own plan.
+3. **The keepalive no longer keeps the free tier up**: a shorter interval, or the Pro upgrade that
+   go-live needs anyway.
+4. Unchanged: the pharmacy stock list and questions; Part 5B's blockers; the `asDefinerFor` fix (check
+   with Part 5B first); the product name; the weekly skill review.
+
+### 5. Files
+
+- New: `supabase/migrations/20261115090000_members.sql`.
+- Edited: `tests/foundation/administration.test.ts`, `tests/structural/invariants.test.ts` (scope
+  map), `scripts/probe-cross-tenant.cjs` (templates, an inactive member), the administration plan
+  (status, §14), `README.md`, this file (this entry; the project record).
+
+---
+
 ## 2026-10-24 16:00 SAST — Part 7: a reason-code scope fix, then administration Phase 3 built
 
 Session: "Steward — Part 7: administration Phases 2–4, then the pharmacy fit-gap", continuing from its
@@ -3752,9 +3816,9 @@ collaboration stage in the database** (`docs/superpowers/plans/2026-10-16-collab
 §12): the availability directory, in-app notifications, requests and approvals fulfilled through
 transfers, and transfer notifications. Then, 2026-10-17/21, the administration surface's Phase 0 (the
 audit gap) and Phase 1 (roles and assignments with a lock-out guard), and on 2026-10-24 Phase 2
-(places), a reason-code scope fix shipped alone, and Phase 3 (settings and catalogue upkeep).
-**92 migrations**, **43 test files, 543 tests**. The full suite last ran 524/524 on 2026-10-23, before
-the nineteen tests of 2026-10-24; their files and the structural suite pass (2026-10-24).
+(places), a reason-code scope fix shipped alone, and Phase 3 (settings and catalogue upkeep), and on
+2026-11-15 Phase 4 (members), completing the administration surface.
+**93 migrations**, **43 test files, 550 tests**, all passing 2026-11-15 (vitest 4.1.12).
 
 Remaining in the core plan: nothing from Task 8. Axis E's residual (an organisation-wide viewer
 building the whole visible set) was short-circuited on 2026-10-15 in the list functions; in the
@@ -3785,7 +3849,7 @@ it is. From 2026-10-06 the running session record lives in dated entries at the 
 file, not in new session files.
 
 **Project folder:** `C:\Users\ziyaad.moolla\CLAUDE\steward`
-**Handoff updated:** 2026-10-24 16:00 (running entry: Part 7, administration Phase 3 built). The latest
+**Handoff updated:** 2026-11-15 17:50 (running entry: Part 7, administration Phase 4 built). The latest
 handoff is the 2026-10-21 10:05 entry (Part 6 complete; handoff to "Steward — Part 7: administration
 Phases 2–4, then the pharmacy fit-gap").
 Header kept in
@@ -4042,9 +4106,9 @@ meaning in a URI and must be percent-encoded, which is a common and confusing fa
     Phase 0 the audit gap (`assign_role` and `create_location` write no audit entry) with an
     audit-completeness gate, shipped alone; then roles and assignments with a lock-out guard, places
     (rename, privacy, deactivate, reactivate), organisation settings and catalogue upkeep, member
-    deactivation. Ten decisions, approved as recommended 2026-10-17; **Phases 0 to 3 built**
-    (`c56ba33`, `a1b38c8`, `961144e` and Phase 3's commit, with the reason-code scope fix `64b9cf7`
-    shipped alone before Phase 3; its §14), Phase 4 to come.
+    deactivation. Ten decisions, approved as recommended 2026-10-17; **all five phases built**
+    (`c56ba33`, `a1b38c8`, `961144e`, `ba4594a` and Phase 4's commit, with the reason-code scope fix
+    `64b9cf7` shipped alone before Phase 3; its §14).
 
 **Reviews have repeatedly earned their cost.** Every serious defect so far was invisible to
 reading the code and was found by asking the live database a question the tests had not
@@ -4110,9 +4174,8 @@ future non-bypassing role.
   and the axis E measurement and remedies, and the organisation-wide short circuit with its
   remedy, the read-path plan tests, and the optional follow-ups F1–F3), then the collaboration
   stage's database half (availability, notifications, requests, transfer notifications), and the
-  administration surface's Phases 0 to 3, and the reason-code scope fix.** 92 migrations applied
-  (live and folder agree, 2026-10-24), 543 tests across 43 files; the full suite last passed 524/524
-  on 2026-10-23, before the nineteen tests added on 2026-10-24.
+  whole administration surface (Phases 0 to 4), and the reason-code scope fix.** 93 migrations
+  applied (live and folder agree, 2026-11-15), 550 tests across 43 files, passing 2026-11-15.
   The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
@@ -4161,7 +4224,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **543 tests across 43 files, roughly 38 minutes**:
+**Test suite:** `npm test` → `vitest run`. **550 tests across 43 files, roughly 42 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -4445,10 +4508,9 @@ reasoning behind the remaining items.
 index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
 2026-10-14):
 
-0. **The administration surface, Phase 4** (members), approved 2026-10-17 in
-   `docs/superpowers/plans/2026-10-17-administration-surface.md`; Phases 0 to 3 are built (its §14;
-   Phases 2 and 3 on 2026-10-24). Confirm with the author before starting Phase 4; then the full
-   suite. (The collaboration stage is built and pushed, 2026-10-17.)
+0. **The administration surface is complete** (all five phases, its §14; Phase 4 on 2026-11-15). Open
+   with the author: a structural barrier for `has_permission(key, NULL)` (its own plan), the push of
+   Phase 4, and what comes next. (The collaboration stage is built and pushed, 2026-10-17.)
 1. **The pharmacy fit-gap** when the author's stock list arrives, starting from
    `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md` (its §5 is the reading
    procedure). (The standing in-transit reconciliation is built:

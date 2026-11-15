@@ -885,6 +885,8 @@ describe('structural invariants', () => {
         "refuses another organisation's role or assignment to every role function exactly as an absent one";
       const EVERY_PLACE_FN =
         "refuses another organisation's place to every place function exactly as an absent one";
+      const EVERY_MEMBER_FN =
+        "refuses another organisation's member to every member function exactly as an absent one";
       const EVERY_CATALOGUE_FN =
         "refuses another organisation's reason code or category to every catalogue function exactly as an absent one";
       const LOCKOUT_HELPERS = 'keeps the lock-out helpers away from every client role';
@@ -966,6 +968,9 @@ describe('structural invariants', () => {
         set_reason_code_active: [{ test: EVERY_CATALOGUE_FN, file: F.adm }],
         update_item_category: [{ test: EVERY_CATALOGUE_FN, file: F.adm }],
         update_reason_code: [{ test: EVERY_CATALOGUE_FN, file: F.adm }],
+        // Administration Phase 4 (20261115090000).
+        deactivate_member: [{ test: EVERY_MEMBER_FN, file: F.adm }],
+        reactivate_member: [{ test: EVERY_MEMBER_FN, file: F.adm }],
         define_item_attribute: [
           { noEntityId: 'Takes a key, label, type and flag; scoping proven by "scopes attribute definitions per organisation".' },
         ],
