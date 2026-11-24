@@ -5,7 +5,7 @@ Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUT
 
 **Status:** **approved 2026-10-17** (the author: "Approve the administration surface plan Q1-Q10 as
 recommended. Build Phase 0 first and alone, then phases 1-4 in order, test-first, one migration and
-commit per phase. Do not push."); **all five phases built** (§14). Phase 4 not pushed.
+commit per phase. Do not push."); **all five phases built** (§14), all pushed (Phase 4 on 2026-11-15).
 **Date:** 2026-10-17
 **Source:** the author's "continue working on steward" after the collaboration stage was pushed. The
 pharmacy fit-gap still waits for the stock list. Every fact in §2 was read from the live catalogue on

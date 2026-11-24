@@ -7,6 +7,179 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
+## START HERE — 2026-11-24 — Part 7 complete; handoff to Part 8
+
+Session: "Steward — Part 7: administration Phases 2–4, then the pharmacy fit-gap" (Claude Code, Code
+tab, "Steward" sidebar group through its parent Part 6, not pinned). It started on 2026-10-24 at 09:47
+SAST from Part 6's handoff (the 2026-10-21 10:05 entry below), and ends here because its context
+reached 60%, which the author's standing rule turns into a handoff. The author's last message was "next
+step go"; that step had not begun. It hands over to a new session, "Steward — Part 8: the
+has_permission(NULL) barrier, plan first". This entry gathers the whole of Part 7. Its three running
+entries below (2026-10-24 10:45 and 16:00, 2026-11-15 17:50) hold the step-by-step detail and are not
+superseded.
+
+### 1. Where things stand
+
+Steward is a multi-site, multi-department inventory system on Postgres (Supabase), with no interface
+yet and no patient data by design. The inventory core, the collaboration stage and now the **whole
+administration surface** (Phases 0–4: audit gap, roles and assignments, places, settings and catalogue
+upkeep, members) are built and pushed. A security fix (an organisation-level reason code needing the key
+organisation-wide) shipped alone in between.
+
+State, verified by commands run on 2026-11-24:
+
+- Repository `C:\Users\ziyaad.moolla\CLAUDE\steward`, branch `master`, remote `origin` =
+  `https://github.com/DrZM007/Steward.git`, private (404 anonymously against a public control's 200 on
+  2026-11-15). Before this entry's commit, HEAD was `0011e08` and `git ls-remote` showed the remote at
+  `0011e08`; the working tree was clean. This entry's docs commit is pushed with the handoff (the finish
+  message gives the final hash).
+- **Migrations: 93 live and 93 files** (2026-11-15), newest `20261115090000_members.sql`. Database
+  27 MB before Phase 4.
+- **Full suite 550/550 across 43 files** on 2026-11-15 (2,490 s), the first full run under vitest
+  4.1.12. Structural 65/65. Probe on 2026-11-15: 60 client-callable definer functions (5 take no
+  identifier), 17 internal, 142 slots pass, 0 findings.
+- **steward-dev pauses despite the keepalive**: paused around 2026-11-10/12 and was restored on
+  2026-11-15. Not checked since; Part 8 must check `scripts/keepalive.log` and the project's status
+  first, and restore only on the author's word.
+- Part 5B's worktree `.claude/worktrees/affectionate-wu-037dce` (branch `claude/quizzical-dhawan-7f2b99`
+  at `c87a52e`) is untouched and idle since 2026-10-15.
+- Nothing is running.
+
+### 2. What this session did, in order
+
+1. Readiness check (2026-10-24, read-only): everything matched the 10:05 entry except the database
+   at 27 MB against "about 26 MB".
+2. **Phase 2, places** (`961144e`): rename, privacy, deactivate and reactivate a place; the author
+   chose deactivation and reactivation at the parent (asked before tests). Three races closed and each
+   race test shown red with its lock removed. Detail: the 10:45 entry.
+3. **The reason-code scope fix, alone** (`64b9cf7`): found while reading live for Phase 3; the author
+   chose "alone first". Detail: the 16:00 entry.
+4. **Phase 3, settings and catalogue upkeep** (`ba4594a`). Detail: the 16:00 entry.
+5. (Idle three weeks. Meanwhile, outside this session: Phases 2–3 pushed, PR #1 merged, vitest 3 to
+   4.1.12, `origin` at `e91e0bb`.)
+6. **steward-dev restored** on the author's "Restore it" (it was `INACTIVE`).
+7. **Phase 4, members** (`0011e08`): the author chose reactivation as a grant and no self-deactivation
+   (asked before tests). Race test shown red without the admin lock. Full suite 550/550. Detail: the
+   17:50 entry.
+8. **Pushed** `e91e0bb..0011e08` on "Push Phase 4" (secrets scan over 7 files and 523 added lines clean,
+   control caught both planted items; `.env` ignored; repository 404 anonymously; remote equal to HEAD).
+9. This handoff, on the context hook.
+
+Things that went wrong, each resolved where it happened: three audit assertions first failed on order
+(entries in one transaction share `now()`; now unordered); a lock-wait poll outlasted vitest's timeout
+(now a 10 s deadline); a shell heredoc failed on test text (the editor was used); the interrupted
+question at the end of 2026-10-24 was asked again on 2026-11-15.
+
+### 3. Decisions, each with its reason
+
+All recorded with reasons in the three running entries and the administration plan's §14. In brief:
+deactivate/reactivate a place at the parent (the author: a place's own keeper must not undo its
+parent's decision); the in-transit location refused by every place function (spec 6.7); three races
+closed with locks and proved by negative controls (mine); the reason-code fix shipped alone (the
+author, standing rule); system reason codes refused by the functions because the trigger does not cover
+label or retirement (mine); no lock against a movement resolving a code being retired (mine, argued);
+reactivation of a member is a grant (the author: `assign_role`'s rule); no self-deactivation (the
+author); no reactivation of a member active elsewhere (mine: `current_org_id` refuses two).
+
+### 4. Options considered and rejected
+
+Place deactivation "at the place" as the plan said (rejected by the author); folding the reason-code fix
+into Phase 3 or leaving it (rejected by the author); reactivation on `manage_users` alone (rejected by
+the author); self-deactivation with the guard computed beforehand (rejected by the author); a unique
+index "one active membership per user" instead of the function check (not taken: it would fix a
+multi-organisation policy in the schema, the author's call); changing `protect_system_reason_codes`
+(not taken: its message points the owner at deactivation).
+
+### 5. Minor details
+
+- Sentinel organisations added: `…ad02` "Places race harness" (administrator `…ad2a`; each run adds a
+  site "Race <hex>" with places, a unit and an item, and the stock race's place keeps stock) and `…ad03`
+  "Members race harness" (administrators `…ad3a`, `…ad3b`). Harness data: do not "clean" it.
+- The race helpers in `tests/foundation/administration.test.ts` (`begunAsRaceAdmin(user)`,
+  `race(setup, first, second, users)`, `blockedOnLock`) poll `pg_stat_activity` until the second call
+  waits on a lock.
+- Negative-control method: generate a variant from the live definition with a counted edit
+  (`gen-live.cjs`), save the live definition, apply the variant, run only the race test, re-apply the
+  saved definition, compare byte for byte (`sql-run.cjs save|apply|verify`).
+- Scratch tooling (may not survive) in
+  `C:\Users\ZIYAAD~1.MOO\AppData\Local\Temp\claude\C--Users-ziyaad-moolla-CLAUDE-steward\d5aa431d-5429-47cf-a6b7-3ebb8b50044d\scratchpad\`:
+  `gen-live.cjs`, `collab-defs.cjs`, `table-defs.cjs`, `fn-comment.cjs`, `readiness-db.cjs`,
+  `sql-run.cjs`, `null-scope-scan.cjs` (every `has_permission` call and its scope argument),
+  `rc-scope-check.cjs`, `phase3-facts.cjs`. The secrets scan is Part 5's
+  `C:\Users\ZIYAAD~1.MOO\AppData\Local\Temp\claude\C--Users-ziyaad-moolla-CLAUDE-steward\5fb399ad-57d5-4982-a85f-3bfaf68d43db\scratchpad\secrets-scan.cjs`
+  (`node secrets-scan.cjs <repo> <range>`).
+- `npx supabase db push` prints a Docker catalog warning; harmless, check the final JSON line.
+- Never `cd` inside a Bash call; use `git -C` and absolute paths.
+
+### 6. The author's words that matter
+
+"Start administration Phase 2 (places): rename, privacy, deactivate and reactivate a location,
+test-first, one migration and commit. Do not push."; the same for Phases 3 and 4; "Alone first",
+"At the parent", "Apply the grant rule", "Refuse it" (answers to questions); "Restore it"; "Push Phase
+4"; "next step go" (last; not begun).
+
+### 7. Open questions and decisions awaiting the author
+
+1. **"next step go"**: the next step offered was **a plan for a structural barrier against
+   `has_permission(key, NULL)`** (the class recurred ten times: nine in Task 8 A5, the tenth fixed
+   2026-10-24). Part 8 should confirm that this is what the author meant, then write the plan only
+   (design-level form, no literal SQL), nothing built until approved.
+2. **The keepalive no longer keeps steward-dev up**: a shorter interval, or the Pro upgrade go-live needs.
+3. Unchanged: the pharmacy stock list and the eight questions (fit-gap spec §6); Part 5B's blockers
+   (Docker Desktop, licence category); the `asDefinerFor` fix in `tests/helpers/db.ts` (check with Part
+   5B first); the product name before commercial use; the weekly skill review (due since 2026-10-19).
+
+### 8. Unfixed root causes
+
+- **`has_permission(key, NULL)` means "held anywhere"** (`steward_private.has_permission`): every caller
+  must remember to branch on a null scope. Workaround: each function branches to
+  `has_permission_org_wide`, and a scan on 2026-10-24 found no other unguarded caller. Owner: the author
+  (item 7.1).
+- **The free tier pauses steward-dev despite a three-day keepalive** (Supabase's own policy). Workaround:
+  restore by hand. Owner: the author (item 7.2).
+
+### 9. Blocked outward actions
+
+None.
+
+### 10. Next steps, in order
+
+1. Readiness check, then wait for the author's prompt.
+2. On the author's word: confirm "next step" means the barrier plan; read
+   `steward_private.has_permission` and every caller (`null-scope-scan.cjs` shows the shape); write
+   `docs/superpowers/plans/<date>-has-permission-null-barrier.md` with options (for example: refuse a null
+   location in `has_permission` and add an explicit "held anywhere" helper for `create_batch`,
+   `create_serial` and `assign_role`'s precheck; or a structural gate), each caller's change, the
+   tests, and questions for the author. Plan only.
+3. Then the pharmacy fit-gap when the stock list arrives.
+
+### 11. Do-not-touch list
+
+As in every entry below, in particular: never run the full suite, the probe and the axis E harness at
+the same time; generate any replacing migration from the live definition with counted edits; every
+client function that writes must audit; functions that can reduce administrators take the
+`<org>:admin` lock and call `refuse_lockout`; every client function that deactivates a place takes the
+ledger lock first; never grant the internal helpers to a client role; the sentinel organisations' data
+is harness data; Part 5B's worktree is Part 5B's; push only on the author's word after the secrets scan
+with a positive control; restore steward-dev only on the author's word.
+
+### 12. Files and locations
+
+Created in Part 7: migrations `20261024090000_places.sql`, `20261024100000_reason_code_scope.sql`,
+`20261024110000_settings_and_catalogue.sql`, `20261115090000_members.sql`. Edited:
+`tests/foundation/administration.test.ts` (Phases 2–4, 33 tests added), `tests/inventory/reason-codes.test.ts`,
+`tests/structural/invariants.test.ts`, `scripts/probe-cross-tenant.cjs`, the administration plan
+(§5, §6, §14), `README.md`, this file. Commits: `961144e`, `64b9cf7`, `ba4594a`, `0011e08` and this
+entry's.
+
+### 13. Memory and docs updated
+
+Memory: `steward-project.md` (each stretch), `steward-security-lessons.md` (the `has_permission(NULL)`
+lesson), `steward-infrastructure.md` (audit order in one transaction; the pause despite the
+keepalive). Skill observation 0189 (a race test must show it raced) and two checkpoint markers.
+
+---
+
 ## 2026-11-15 17:50 SAST — Part 7: steward-dev restored; administration Phase 4 built
 
 Session: "Steward — Part 7", resumed 2026-11-15 after three weeks idle, continuing from its own
@@ -27,7 +200,7 @@ State, verified by commands run on 2026-11-15:
   once on 11-02). Restored on the author's "Restore it" with the Supabase connector's
   `restore_project`; it answered within about five minutes, 92 migrations and 27 MB intact.
 - Migration `20261115090000_members.sql` applied: **93 live, 93 files**. Phase 4's commit is
-  **local**; origin is at `e91e0bb`.
+  **local**; origin is at `e91e0bb` (true when written; pushed later the same day, `0011e08`).
 - `tests/foundation/administration.test.ts` 40/40 (7 new), structural 65/65; the probe, alone: 60
   client-callable definer functions, 17 internal, 142 slots pass, 0 findings, exit 0; **the full suite
   550/550 across 43 files** (2,490 s, vitest 4.1.12), run alone after the probe.
@@ -55,7 +228,8 @@ answering as an absent one. The probe seeds an inactive member; the race helpers
 
 ### 4. Open questions and decisions awaiting the author
 
-1. **Push** Phase 4's commit (secrets scan with a positive control first).
+1. **Push** Phase 4's commit (secrets scan with a positive control first). *(Done 2026-11-15 on the
+   author's word: `e91e0bb..0011e08`; see the 2026-11-24 entry.)*
 2. **A structural barrier for `has_permission(key, NULL)`** (the 2026-10-24 entry, §5.2): its own plan.
 3. **The keepalive no longer keeps the free tier up**: a shorter interval, or the Pro upgrade that
    go-live needs anyway.
