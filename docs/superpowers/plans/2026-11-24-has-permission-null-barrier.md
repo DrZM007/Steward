@@ -4,7 +4,7 @@
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
 **Status:** **approved 2026-11-25** (the author: "Approve as recommended", Q1–Q6); **built** (§12),
-migration `20261124090000_has_permission_null_barrier.sql`, not pushed.
+migration `20261124090000_has_permission_null_barrier.sql`, commit `1527c75`, pushed 2026-11-25.
 **Date:** 2026-11-24
 **Source:** the author's "next step go" (2026-11-24, Part 7), confirmed in Part 8 as this plan ("then
 once restored pickup where left off and continue"). Every fact in §2 was read from the live catalogue on

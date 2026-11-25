@@ -15,7 +15,11 @@ the database re-checked first: unchanged, 93 migrations, 28 MB). Not a handoff: 
 ### 1. Where things stand
 
 Built on the author's "Approve as recommended" (the plan's Q1–Q6), test-first, one migration, one
-commit, **local, not pushed** (origin at `ce45087`).
+commit (`1527c75`). **Pushed** `ce45087..1527c75` on the author's "Push it" (2026-11-25): secrets scan
+over 10 files and 1,092 added lines clean, its planted control caught; the working tree clean with the
+env file present and never listed as untracked (the safety hook blocks naming it in a command, so
+`git check-ignore` was not run); repository 404 anonymously against a public control's 200; remote
+equal to HEAD.
 
 - Migration `20261124090000_has_permission_null_barrier.sql` applied through `supabase db push`:
   **94 live, 94 files**.
@@ -48,7 +52,7 @@ it); a temporary-table policy as the gate's policy control.
 
 ### 4. Open, for the author
 
-1. **Push** the barrier commit (secrets scan with a positive control first).
+1. ~~Push the barrier commit~~ (done 2026-11-25, `1527c75`).
 2. The keepalive against the free-tier pause; the Supabase connector's sign-in (`/mcp`).
 3. Unchanged: the pharmacy stock list and questions; Part 5B's blockers; the `asDefinerFor` fix; the
    product name.
@@ -4802,8 +4806,8 @@ index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task
 
 0. **The administration surface is complete** (all five phases, its §14; pushed 2026-11-15), and the
    **`has_permission` null-scope barrier is built** (2026-11-25,
-   `docs/superpowers/plans/2026-11-24-has-permission-null-barrier.md` §12), local, not pushed. Open
-   with the author: its push, and what comes next. (The collaboration stage is built and pushed, 2026-10-17.)
+   `docs/superpowers/plans/2026-11-24-has-permission-null-barrier.md` §12), pushed 2026-11-25
+   (`1527c75`). Open with the author: what comes next. (The collaboration stage is built and pushed, 2026-10-17.)
 1. **The pharmacy fit-gap** when the author's stock list arrives, starting from
    `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md` (its §5 is the reading
    procedure). (The standing in-transit reconciliation is built:
