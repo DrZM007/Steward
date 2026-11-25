@@ -61,8 +61,23 @@ const log = (line) => {
       const { rows } = await client.query(
         'select count(*)::int as n from supabase_migrations.schema_migrations',
       );
+      // Since 20261125090000 a pg_cron job inside the project writes a daily
+      // heartbeat (docs/superpowers/plans/2026-11-25-keepalive.md). Its age
+      // shows whether that job runs, separately from whether this laptop does:
+      // under 25 hours is healthy. Read apart from the count, so a missing
+      // table reports itself rather than turning a live project into a FAIL.
+      let heartbeat = 'heartbeat=unread';
+      try {
+        const hb = await client.query(
+          `select round((extract(epoch from now() - beat_at) / 3600)::numeric, 1) as h
+           from steward_private.heartbeat where id = 1`,
+        );
+        heartbeat = hb.rows.length ? `heartbeat_age_h=${hb.rows[0].h}` : 'heartbeat=missing';
+      } catch (e) {
+        heartbeat = `heartbeat=error(${e.code || 'unknown'})`;
+      }
       await client.end();
-      log(`OK migrations=${rows[0].n} attempt=${attempt}`);
+      log(`OK migrations=${rows[0].n} ${heartbeat} attempt=${attempt}`);
       process.exit(0);
     } catch (error) {
       try { await client.end(); } catch { /* already closed */ }

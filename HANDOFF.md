@@ -7,6 +7,26 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
+## 2026-11-25 10:20 SAST — Part 8: the keepalive diagnosed; an in-database heartbeat built
+
+Not a handoff: the running record. On the author's "keep going" after the barrier's push.
+
+- **Diagnosis** (`scripts/keepalive.log`): reads every three days did not stop the pause (OK 11-09, paused
+  by 11-12; OK 11-18, paused by 11-24), and runs go missing when the laptop sleeps (10-28, 10-31,
+  11-21). Supabase pauses for lack of "sufficient user database activity". Plan:
+  `docs/superpowers/plans/2026-11-25-keepalive.md`.
+- **The author chose option A** ("A: pg_cron heartbeat"). Built test-first: migration
+  `20261125090000_heartbeat.sql` (**95 live**), `tests/foundation/heartbeat.test.ts` (4) and the gate "runs
+  no scheduled database job beyond the reviewed ones" (with a negative control); `scripts/keepalive.cjs`
+  logs `heartbeat_age_h`. Heartbeat and structural 71/71; the probe, alone, 142 slots, 0 findings; full
+  suite not run (no existing object changed). One local commit, **not pushed** (origin at `1527c75`, plus
+  the local push-record commit `cddf44a`).
+- **Watch until 2026-12-09**: no pause, and every `heartbeat_age_h` under 25 (the first job run is
+  2026-11-26 03:00 UTC). A pause disproves A; then self-heal (C) or Pro (D).
+- The Windows task `Steward keepalive` is unchanged and stays as the logged backstop.
+
+---
+
 ## 2026-11-25 09:55 SAST — Part 8: the has_permission(NULL) barrier built
 
 Session: "Steward — Part 8", resumed 2026-11-25 after an overnight idle gap (git, the newest entry and
@@ -4257,6 +4277,11 @@ application.
   line to `scripts/keepalive.log` (gitignored). Before that date the script existed but
   nothing scheduled it — it had been run by hand twice. Delete the script and the task the
   day Steward moves to Pro.
+- **The heartbeat (2026-11-25).** The keepalive's reads did not stop the pause, so a `pg_cron` job,
+  `steward-heartbeat`, writes `steward_private.heartbeat` daily at 03:00 UTC inside the project
+  (`docs/superpowers/plans/2026-11-25-keepalive.md`). The keepalive logs `heartbeat_age_h`: under 25 is
+  healthy. Under observation until 2026-12-09. Delete the job, the table and the extension with the
+  keepalive at the Pro upgrade.
 
 ### `.env` — the connection string specifics
 
@@ -4465,8 +4490,9 @@ future non-bypassing role.
   remedy, the read-path plan tests, and the optional follow-ups F1–F3), then the collaboration
   stage's database half (availability, notifications, requests, transfer notifications), and the
   whole administration surface (Phases 0 to 4), and the reason-code scope fix, and the
-  `has_permission` null-scope barrier.** 94 migrations applied (live and folder agree, 2026-11-25),
-  557 tests across 43 files, passing 2026-11-25.
+  `has_permission` null-scope barrier, and the in-database heartbeat.** 95 migrations applied (live and
+  folder agree, 2026-11-25), 562 tests across 44 files (557 in the full run of 2026-11-25; the heartbeat's
+  five added after it, passing with structural).
   The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
@@ -4807,7 +4833,9 @@ index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task
 0. **The administration surface is complete** (all five phases, its §14; pushed 2026-11-15), and the
    **`has_permission` null-scope barrier is built** (2026-11-25,
    `docs/superpowers/plans/2026-11-24-has-permission-null-barrier.md` §12), pushed 2026-11-25
-   (`1527c75`). Open with the author: what comes next. (The collaboration stage is built and pushed, 2026-10-17.)
+   (`1527c75`). The **in-database heartbeat** is built (2026-11-25,
+   `docs/superpowers/plans/2026-11-25-keepalive.md` §7), local; read the keepalive log against it until
+   2026-12-09. Open with the author: the heartbeat's push, and what comes next. (The collaboration stage is built and pushed, 2026-10-17.)
 1. **The pharmacy fit-gap** when the author's stock list arrives, starting from
    `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md` (its §5 is the reading
    procedure). (The standing in-transit reconciliation is built:

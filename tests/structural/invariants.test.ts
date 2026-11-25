@@ -799,6 +799,37 @@ describe('structural invariants', () => {
     });
   });
 
+  it('runs no scheduled database job beyond the reviewed ones', async () => {
+    // pg_cron since 20261125090000 (docs/superpowers/plans/2026-11-25-keepalive.md).
+    // A scheduled job runs as its owner, outside every function's checks, so
+    // each one is reviewed and named here with its exact schedule and command.
+    // A new job fails this gate until it is.
+    const REVIEWED: Record<string, { schedule: string; command: RegExp }> = {
+      'steward-heartbeat': {
+        schedule: '0 3 * * *',
+        command: /^\s*update steward_private\.heartbeat set beat_at = now\(\) where id = 1;?\s*$/i,
+      },
+    };
+    const unreviewed = (rows: Array<{ jobname: string; schedule: string; command: string }>) =>
+      rows
+        .filter((r) => {
+          const ok = REVIEWED[r.jobname];
+          return !ok || ok.schedule !== r.schedule || !ok.command.test(r.command);
+        })
+        .map((r) => r.jobname);
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`select jobname, schedule, command from cron.job order by jobname`);
+      // Coverage: every reviewed job is present, so an empty cron.job cannot pass.
+      expect(rows.map((r) => r.jobname)).toEqual(expect.arrayContaining(Object.keys(REVIEWED)));
+      expect(unreviewed(rows)).toEqual([]);
+
+      // Negative control: a job scheduled inside the rolled-back transaction is caught.
+      await client.query(`select cron.schedule('t-unreviewed-probe', '* * * * *', 'select 1')`);
+      const { rows: caught } = await client.query(`select jobname, schedule, command from cron.job`);
+      expect(unreviewed(caught)).toEqual(['t-unreviewed-probe']);
+    });
+  });
+
   it('uses timestamptz rather than timestamp everywhere', async () => {
     const TIMESTAMP_COLUMNS = `
       select table_schema || '.' || table_name || '.' || column_name as col, data_type
