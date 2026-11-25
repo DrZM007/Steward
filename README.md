@@ -65,7 +65,7 @@ codes relabelled and retired; categories renamed and excluded from discovery; me
 and reactivated; each change audited.
 A permission check can no longer be asked "held anywhere?" by accident: a check with no place is
 refused, and the two questions it was mistaken for each have their own named check.
-There are 95 migrations and 562 tests. The interface is still to come.
+There are 95 migrations and 565 tests. The interface is still to come.
 A starter brand identity is in `brand/`.
 
 "Steward" is a working name. It has not been cleared as a trade mark, and a knockout search

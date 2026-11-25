@@ -96,7 +96,23 @@ export async function asOwner<T>(
   try {
     return await fn();
   } finally {
-    await client.query(`set local role ${previous}`);
+    await restoreRole(client, previous);
+  }
+}
+
+/**
+ * Restores `role` after an asOwner or asDefinerFor block. If the block's work
+ * aborted the transaction (25P02 on the restore), the restore is skipped so the
+ * block's own error propagates; withRollback ends the transaction anyway. Until
+ * 2026-11-25 the restore ran unguarded and its "current transaction is aborted"
+ * replaced the real failure (found 2026-10-17). Any other restore failure is
+ * still thrown: a role that cannot be restored on a live transaction is a fault.
+ */
+async function restoreRole(client: PoolClient, role: string): Promise<void> {
+  try {
+    await client.query(`set local role ${role}`);
+  } catch (error) {
+    if ((error as { code?: string }).code !== '25P02') throw error;
   }
 }
 
@@ -128,7 +144,7 @@ export async function asDefinerFor<T>(
   try {
     return await fn();
   } finally {
-    await client.query(`set local role ${previous}`);
+    await restoreRole(client, previous);
   }
 }
 

@@ -7,6 +7,25 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
+## 2026-11-25 14:40 SAST — Part 8: the asDefinerFor fix (the harness masked first errors)
+
+Not a handoff: the running record. On the author's "continue".
+
+- **Checked with Part 5B first, by its state** (the session itself has been idle since 2026-10-15): its
+  worktree `.claude/worktrees/affectionate-wu-037dce` has no uncommitted change, its branch no commit
+  beyond master, and its `tests/helpers/db.ts` is byte-identical to master's. A fix on master cannot
+  collide; Part 5B will start from it.
+- **Fixed** in `tests/helpers/db.ts`: `asOwner` and `asDefinerFor` restored the role unguarded in
+  `finally`, so on an aborted transaction "current transaction is aborted" replaced the real error (found
+  2026-10-17). Both now call `restoreRole`, which skips the restore only on 25P02 and rethrows anything
+  else (stricter than `resetRole`, which swallows everything).
+- Test-first: `tests/foundation/harness.test.ts` (3): both helpers surface "division by zero" (red: both
+  reported the abort), and the previous role is restored when nothing fails. Foundation 137/137 across 8
+  files. Full suite not re-run: the change alters behaviour only when the restore itself fails.
+- One local commit, not pushed (with `f24ca60`, two ahead of origin `f61891d`).
+
+---
+
 ## 2026-11-25 10:20 SAST — Part 8: the keepalive diagnosed; an in-database heartbeat built
 
 Not a handoff: the running record. On the author's "keep going" after the barrier's push.
