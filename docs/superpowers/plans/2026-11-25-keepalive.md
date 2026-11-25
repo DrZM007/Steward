@@ -4,7 +4,7 @@
 Proprietary — see [LICENSE](../../../LICENSE) and [AUTHORSHIP.md](../../../AUTHORSHIP.md).
 
 **Status:** **option A chosen and built 2026-11-25** (the author: "A: pg_cron heartbeat"; daily at
-03:00 UTC as recommended), migration `20261125090000_heartbeat.sql`, local commit, not pushed (§7).
+03:00 UTC as recommended), migration `20261125090000_heartbeat.sql`, commit `f61891d`, pushed 2026-11-25 (§7).
 **Under observation until 2026-12-09.**
 **Date:** 2026-11-25
 **Source:** the author's "keep going" after the null-scope barrier was pushed. The keepalive has been an

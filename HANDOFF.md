@@ -19,8 +19,9 @@ Not a handoff: the running record. On the author's "keep going" after the barrie
   `20261125090000_heartbeat.sql` (**95 live**), `tests/foundation/heartbeat.test.ts` (4) and the gate "runs
   no scheduled database job beyond the reviewed ones" (with a negative control); `scripts/keepalive.cjs`
   logs `heartbeat_age_h`. Heartbeat and structural 71/71; the probe, alone, 142 slots, 0 findings; full
-  suite not run (no existing object changed). One local commit, **not pushed** (origin at `1527c75`, plus
-  the local push-record commit `cddf44a`).
+  suite not run (no existing object changed). Commit `f61891d`, **pushed** with `cddf44a` on the author's
+  "Push both" (`1527c75..f61891d`; secrets scan over 8 files and 347 added lines clean, control caught;
+  working tree clean; repository 404 anonymously against a public control's 200; remote equal to HEAD).
 - **Watch until 2026-12-09**: no pause, and every `heartbeat_age_h` under 25 (the first job run is
   2026-11-26 03:00 UTC). A pause disproves A; then self-heal (C) or Pro (D).
 - The Windows task `Steward keepalive` is unchanged and stays as the logged backstop.
@@ -4834,8 +4835,8 @@ index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task
    **`has_permission` null-scope barrier is built** (2026-11-25,
    `docs/superpowers/plans/2026-11-24-has-permission-null-barrier.md` §12), pushed 2026-11-25
    (`1527c75`). The **in-database heartbeat** is built (2026-11-25,
-   `docs/superpowers/plans/2026-11-25-keepalive.md` §7), local; read the keepalive log against it until
-   2026-12-09. Open with the author: the heartbeat's push, and what comes next. (The collaboration stage is built and pushed, 2026-10-17.)
+   `docs/superpowers/plans/2026-11-25-keepalive.md` §7), pushed 2026-11-25 (`f61891d`); read the
+   keepalive log against it until 2026-12-09. Open with the author: what comes next. (The collaboration stage is built and pushed, 2026-10-17.)
 1. **The pharmacy fit-gap** when the author's stock list arrives, starting from
    `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md` (its §5 is the reading
    procedure). (The standing in-transit reconciliation is built:
