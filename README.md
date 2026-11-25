@@ -63,7 +63,9 @@ and no change can leave an organisation without an administrator. Places can be 
 from discovery, deactivated and reactivated; the organisation's settings set within bounds; reason
 codes relabelled and retired; categories renamed and excluded from discovery; members deactivated
 and reactivated; each change audited.
-There are 93 migrations and 550 tests. The interface is still to come.
+A permission check can no longer be asked "held anywhere?" by accident: a check with no place is
+refused, and the two questions it was mistaken for each have their own named check.
+There are 94 migrations and 557 tests. The interface is still to come.
 A starter brand identity is in `brand/`.
 
 "Steward" is a working name. It has not been cleared as a trade mark, and a knockout search

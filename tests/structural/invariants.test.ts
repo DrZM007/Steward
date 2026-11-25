@@ -210,8 +210,10 @@ describe('structural invariants', () => {
     // a perfect check nobody writes.
     //
     // Only a has_permission carrying a real resource argument counts. A null
-    // second argument is an organisation-wide check with no resource to
-    // validate first, so ordering cannot create the cross-tenant hole there.
+    // second argument once meant "held at ANY scope" (never "organisation-wide",
+    // which is what eleven callers took it for); since 2026-11-24 has_permission
+    // refuses it outright and the gate below forbids writing one, so there is
+    // no resource to order and nothing for this gate to examine there.
     //
     // TWO CONTROLS, because this gate was BROKEN AND PASSING when first
     // written. The original pattern contained `{0,400?}` — a malformed
@@ -330,6 +332,115 @@ describe('structural invariants', () => {
       ]));
 
       expect(flagged.filter((n) => !n.startsWith('_ordering_probe'))).toEqual([]);
+    });
+  });
+
+  it('passes no null scope to has_permission, in any function or policy', async () => {
+    // THE NULL-SCOPE BARRIER (docs/superpowers/plans/2026-11-24-has-permission-null-barrier.md).
+    // has_permission(key, NULL) meant "held at ANY scope" and was taken for
+    // "organisation-wide" eleven times: nine fixed in Task 8 A5, one in
+    // create_reason_code (20261024100000), one dormant in the audit_log
+    // policy. Writing the lesson down did not hold. has_permission now raises
+    // on a null scope at run time; this gate refuses the two shapes that can
+    // be seen in text before any test reaches them: a call with one argument
+    // (the default is null) and a literal null, cast or not. A sometimes-null
+    // VARIABLE cannot be judged from text; the run-time refusal covers it.
+    // Say which question is meant: has_permission_org_wide or
+    // has_permission_anywhere.
+    await withRollback(async (client) => {
+      // Positive controls: each must be flagged.
+      const bad: Record<string, string> = {
+        _nullscope_one_arg: `perform steward_private.has_permission('issue_stock');`,
+        _nullscope_literal: `perform steward_private.has_permission('issue_stock', null);`,
+        _nullscope_cast: `perform steward_private.has_permission('issue_stock', NULL::uuid);`,
+        _nullscope_split: `perform steward_private.has_permission(
+           'issue_stock'
+         );`,
+      };
+      // Negative controls: none may be flagged.
+      const good: Record<string, string> = {
+        _nullscope_variable: `perform steward_private.has_permission('issue_stock', p_location_id);`,
+        _nullscope_helpers: `perform steward_private.has_permission_org_wide('issue_stock');
+           perform steward_private.has_permission_anywhere('issue_stock');`,
+        _nullscope_commented: `-- steward_private.has_permission('issue_stock') was the old shape
+           /* so was has_permission('issue_stock', null) */
+           perform steward_private.has_permission('issue_stock', coalesce(p_location_id, p_location_id));`,
+      };
+      for (const [name, stmt] of Object.entries({ ...bad, ...good })) {
+        await client.query(`
+          create function pg_temp.${name}(p_location_id uuid) returns void
+          language plpgsql security definer set search_path = '' as $fn$
+          begin ${stmt} end; $fn$;
+        `);
+      }
+      // A policy-shaped control: policies are scanned too (the eleventh
+      // instance lived in one).
+      await client.query(`create temp table _nullscope_t (x int)`);
+      await client.query(`alter table pg_temp._nullscope_t enable row level security`);
+      await client.query(
+        `create policy _nullscope_policy on pg_temp._nullscope_t
+           using ((select steward_private.has_permission('export_audit_log')))`,
+      );
+
+      const { rows: fnRows } = await client.query(`
+        select p.proname as name, pg_get_functiondef(p.oid) as body
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where (n.nspname in ('public','steward_private') or n.nspname like 'pg_temp%')
+          and p.prokind = 'f'
+      `);
+      const { rows: polRows } = await client.query(`
+        select policyname as name, coalesce(qual, '') || ' ' || coalesce(with_check, '') as body
+        from pg_policies
+      `);
+
+      // Comments out, then each has_permission( call's top-level arguments.
+      const strip = (sql: string) => sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ');
+      const calls = (sql: string): string[][] => {
+        const out: string[][] = [];
+        const re = /\bhas_permission\s*\(/g;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(sql))) {
+          let depth = 1, cur = '', quoted = false;
+          const args: string[] = [];
+          for (let i = m.index + m[0].length; i < sql.length && depth > 0; i++) {
+            const ch = sql[i];
+            if (ch === "'") quoted = !quoted;
+            if (!quoted && ch === '(') depth++;
+            if (!quoted && ch === ')') depth--;
+            if (depth === 0) break;
+            if (!quoted && ch === ',' && depth === 1) { args.push(cur.trim()); cur = ''; continue; }
+            cur += ch;
+          }
+          args.push(cur.trim());
+          out.push(args);
+        }
+        return out;
+      };
+      const NULLISH = /^null(\s*::\s*uuid)?$/i;
+      const examined: string[] = [];
+      const flagged: string[] = [];
+      for (const r of [...fnRows, ...polRows] as Array<{ name: string; body: string }>) {
+        const found = calls(strip(r.body));
+        if (!found.length) continue;
+        examined.push(r.name);
+        if (found.some((a) => a.length < 2 || NULLISH.test(a[1]))) flagged.push(r.name);
+      }
+
+      // The gate must show it can fail, and not fail on what is allowed.
+      expect(flagged).toEqual(expect.arrayContaining([...Object.keys(bad), '_nullscope_policy']));
+      for (const name of Object.keys(good)) expect(flagged).not.toContain(name);
+      expect(examined).toEqual(expect.arrayContaining([...Object.keys(good).filter((n) => n !== '_nullscope_helpers'), '_nullscope_policy']));
+      // Coverage: the scoped callers (classes A and B of the plan, 24 on
+      // 2026-11-24) must actually be examined, so a broken parser cannot
+      // pass on nothing.
+      const real = examined.filter((n) => !n.startsWith('_nullscope'));
+      expect(real).toEqual(expect.arrayContaining([
+        'assign_role', 'create_location', 'record_movement_impl', 'reverse_movement',
+        'dispatch_transfer', 'reactivate_member', 'set_reason_code_active',
+      ]));
+      expect(real.length).toBeGreaterThanOrEqual(24);
+
+      expect(flagged.filter((n) => !n.startsWith('_nullscope'))).toEqual([]);
     });
   });
 
@@ -596,7 +707,6 @@ describe('structural invariants', () => {
       'public.create_serial',
       'steward_private.block_disposed_serial_revival',
       'steward_private.current_org_id',
-      'steward_private.has_permission',
       'steward_private.is_elevated_for',
       'steward_private.is_member_of',
       'steward_private.is_platform_owner',
@@ -978,9 +1088,16 @@ describe('structural invariants', () => {
         fulfil_request: [{ test: EVERY_REQUEST_FN, file: F.rq }],
         // The scope check itself.
         // Task 8 A5 (20261014100000): organisation-wide checks; internal.
-        has_permission_org_wide: [{ notClientCallable: OTHER_INTERNAL, file: F.li }],
+        // Client-callable since 2026-11-24, because the audit_log policy calls
+        // it and a policy runs with the querying user's privileges.
+        has_permission_org_wide: [
+          { noEntityId: 'Takes a permission key only and answers about the caller alone, like detail_org_wide.' },
+        ],
+        // The null-scope barrier (2026-11-24): "held at any scope", internal.
+        has_permission_anywhere: [{ notClientCallable: OTHER_INTERNAL, file: F.li }],
         has_permission: [
           { test: 'denies an organisation-wide permission at another organisation location', file: F.loc },
+          { test: 'refuses a null scope for an organisation-wide holder, a site holder and a non-holder', file: F.perm },
         ],
         is_elevated_for: [
           {

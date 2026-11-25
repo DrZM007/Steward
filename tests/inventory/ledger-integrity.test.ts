@@ -301,13 +301,17 @@ describe('operation_id cannot be set by a client', () => {
                has_function_privilege('anon', p.oid, 'execute') as anon
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'steward_private'
-          and p.proname in ('apply_holding_delta', 'has_permission_org_wide', 'refuse_foreign_key_use',
+          and p.proname in ('apply_holding_delta', 'has_permission_anywhere', 'refuse_foreign_key_use',
                             'validate_item_attributes', 'validate_page_limit')
         order by 1
       `);
+      // has_permission_org_wide left this list on 2026-11-24: the audit_log
+      // policy calls it, and a policy runs with the querying user's
+      // privileges. It takes no identifier and answers only about the caller.
+      // has_permission_anywhere took its place.
       expect(rows.map((r) => r.proname)).toEqual([
         'apply_holding_delta',
-        'has_permission_org_wide',
+        'has_permission_anywhere',
         'refuse_foreign_key_use',
         'validate_item_attributes',
         'validate_page_limit',

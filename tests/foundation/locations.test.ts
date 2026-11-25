@@ -9,7 +9,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { pool, withRollback, asUser, expectRejection } from '../helpers/db';
+import { pool, withRollback, asUser, asDefinerFor, expectRejection } from '../helpers/db';
 
 afterAll(async () => {
   await pool.end();
@@ -356,9 +356,12 @@ describe('locations', () => {
           [site.rows[0].id],
         );
         expect(own.rows[0].ok).toBe(true);
-
+      });
+      // "Anywhere at all" has its own internal helper since the null-scope
+      // barrier (2026-11-24); has_permission refuses a null scope.
+      await asDefinerFor(client, userId, async () => {
         const anywhere = await client.query(
-          `select steward_private.has_permission('issue_stock') as ok`,
+          `select steward_private.has_permission_anywhere('issue_stock') as ok`,
         );
         expect(anywhere.rows[0].ok).toBe(true);
       });
@@ -456,11 +459,12 @@ describe('locations', () => {
   it('still grants an organisation-wide permission with no location given', async () => {
     await withRollback(async (client) => {
       // The fix must not break the ordinary case: asking "may I do this
-      // anywhere at all" with no location.
+      // anywhere at all" with no location. Since the null-scope barrier
+      // (2026-11-24) that question is has_permission_anywhere, internal.
       const { userId } = await seedWith(client, ['issue_stock']);
-      await asUser(client, userId, async () => {
+      await asDefinerFor(client, userId, async () => {
         const { rows } = await client.query(
-          `select steward_private.has_permission('issue_stock') as ok`,
+          `select steward_private.has_permission_anywhere('issue_stock') as ok`,
         );
         expect(rows[0].ok).toBe(true);
       });

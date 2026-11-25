@@ -332,6 +332,52 @@ describe('audit log — visibility', () => {
     });
   });
 
+  it('keeps the audit_log policy organisation-wide, should a client SELECT grant ever be added', async () => {
+    // The null-scope barrier (2026-11-24). The policy asked
+    // has_permission('export_audit_log') with no location, "held at ANY
+    // scope", so a holder scoped to one site would read the whole
+    // organisation's log. Dormant: authenticated has no SELECT on the table,
+    // and list_audit_log has required the key organisation-wide since Task 8
+    // A5. The grant is simulated here, inside the rolled-back transaction, to
+    // show the policy itself now refuses, not only the missing grant.
+    await withRollback(async (client) => {
+      const { orgId, userId: wide } = await seedMember(client, ['export_audit_log']);
+      const siteId = randomUUID();
+      await client.query(
+        `insert into public.locations (id, org_id, parent_id, kind, name, path, timezone)
+         values ($1, $2, null, 'site', 'Site', steward_private.uuid_to_label($1)::ltree, 'UTC')`,
+        [siteId, orgId],
+      );
+      const scoped = randomUUID();
+      await client.query(
+        `insert into public.memberships (org_id,user_id,is_active) values ($1,$2,true)`,
+        [orgId, scoped],
+      );
+      const { rows: role } = await client.query(
+        `insert into public.roles (org_id,name,permissions)
+         values ($1,'Site auditor',array['export_audit_log']::public.permission_key[]) returning id`,
+        [orgId],
+      );
+      await client.query(
+        `insert into public.role_assignments (org_id,user_id,role_id,scope_location_id)
+         values ($1,$2,$3,$4)`,
+        [orgId, scoped, role[0].id, siteId],
+      );
+      await asDefinerFor(client, wide, () =>
+        client.query(`select steward_private.write_audit('create','locations',$1)`, [randomUUID()]),
+      );
+
+      await client.query(`grant select on public.audit_log to authenticated`);
+      const seen = async (userId: string) =>
+        asUser(client, userId, async () =>
+          (await client.query(`select count(*)::int as n from public.audit_log`)).rows[0].n as number,
+        );
+      // Positive control: the simulated grant and the policy do admit someone.
+      expect(await seen(wide)).toBe(1);
+      expect(await seen(scoped)).toBe(0);
+    });
+  });
+
   it('forces RLS so the owner is not exempt by policy', async () => {
     await withRollback(async (client) => {
       const { rows } = await client.query(`

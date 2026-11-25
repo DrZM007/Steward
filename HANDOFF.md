@@ -7,6 +7,118 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
+## 2026-11-25 09:55 SAST — Part 8: the has_permission(NULL) barrier built
+
+Session: "Steward — Part 8", resumed 2026-11-25 after an overnight idle gap (git, the newest entry and
+the database re-checked first: unchanged, 93 migrations, 28 MB). Not a handoff: the running record.
+
+### 1. Where things stand
+
+Built on the author's "Approve as recommended" (the plan's Q1–Q6), test-first, one migration, one
+commit, **local, not pushed** (origin at `ce45087`).
+
+- Migration `20261124090000_has_permission_null_barrier.sql` applied through `supabase db push`:
+  **94 live, 94 files**.
+- Affected files 300/300 (16 files); structural 65+1; the probe, alone: 61 client-callable definer
+  functions (6 take no identifier), 17 internal, 142 slots pass, 0 findings; **the full suite, alone,
+  557/557 across 43 files** (2,467 s).
+- Negative control: `create_location` without its null branch made 12 location tests fail with the new
+  22004 message; the saved definition re-applied and compared byte for byte.
+- Detail, deviations and the test list: the plan's §12.
+
+### 2. Decisions, each with its reason
+
+All six as recommended (the author): option 1 plus the gate; raise 22004 rather than return false; the
+audit-log policy organisation-wide, so `has_permission_org_wide` is now executable by `authenticated`
+(a policy runs with the querying user's privileges); `assign_role`'s fail-fast kept on
+`has_permission_anywhere`; that name; no axis E run (no read path changed). Mine: `alter policy` rather
+than drop and recreate; no probe slot for null (a null is not an identifier; the permission tests cover
+it); a temporary-table policy as the gate's policy control.
+
+### 3. Things that went wrong
+
+- The first version of the new gate was nested inside the ordering gate's `it`; the red run showed the
+  ordering gate failing too. Moved out, then red only for the four intended call sites.
+- A status-poll loop during Tuesday's restore printed nothing for ten minutes: its grep did not match the
+  CLI's pretty-printed JSON. The database was asked directly instead. An empty result over a known
+  population was a broken instrument, not an answer.
+- The CC Safety Net hook blocked an inline `node -e` that named `.env`; the existing script files that
+  load it were used instead, as every earlier step had.
+- One Bash call began with `cd` into the repo (harmless; logged as skill observation 0247).
+
+### 4. Open, for the author
+
+1. **Push** the barrier commit (secrets scan with a positive control first).
+2. The keepalive against the free-tier pause; the Supabase connector's sign-in (`/mcp`).
+3. Unchanged: the pharmacy stock list and questions; Part 5B's blockers; the `asDefinerFor` fix; the
+   product name.
+
+### 5. Files
+
+- New: `supabase/migrations/20261124090000_has_permission_null_barrier.sql`.
+- Edited: `tests/foundation/permissions.test.ts`, `tests/foundation/audit.test.ts`,
+  `tests/foundation/locations.test.ts`, `tests/inventory/ledger-integrity.test.ts`,
+  `tests/structural/invariants.test.ts`, `scripts/probe-cross-tenant.cjs`, the plan (status, §12),
+  `README.md`, this file (this entry; the project record §7, §9, §13).
+- Scratch: `gen-live.cjs`, `sql-run.cjs`, `collab-defs.cjs` (copied from Part 7), the `edits-*.cjs`
+  specs, `migration-template.sql`, `assemble.cjs`, `db-push.cjs` (applies migrations without printing
+  the URL), `control/` and `control-cl/` (saved definitions and the control variant).
+
+---
+
+## 2026-11-24 12:10 SAST — Part 8: steward-dev restored; the has_permission(NULL) barrier planned
+
+Session: "Steward — Part 8: the has_permission(NULL) barrier, plan first" (Claude Code, Code tab,
+detached to top level and filed in the "Steward" sidebar group, not pinned). Started 2026-11-24 at
+about 10:23 SAST from the START HERE entry below. Not a handoff: the running record.
+
+### 1. Where things stand
+
+- **Readiness check** (read-only): git matched the entry below (HEAD `ce45087` equal to the remote,
+  clean, nothing since); Part 5B's worktree untouched at `c87a52e`; 93 migration files. **steward-dev
+  was paused again**: the keepalive logged OK on 11-18, nothing on 11-21, FAIL (`ENOTFOUND tenant/user
+  ... not found`) on 11-24; the CLI listed it `INACTIVE`.
+- **Restored on the author's "Restore it"**. The Supabase connector refused (its sign-in has expired),
+  and the CLI has no restore command, so the restore went through the Management API's
+  `POST /v1/projects/{ref}/restore` with the CLI's existing access token (HTTP 200). It answered
+  within about 10 minutes: **93 migrations, newest `20261115090000`, 28 MB** (27 MB before). Structural
+  **65/65**.
+- **The barrier plan is written**, on the author's "then once restored pickup where left off and
+  continue": `docs/superpowers/plans/2026-11-24-has-permission-null-barrier.md`, Q1–Q6 awaiting the
+  author. Nothing built, nothing committed.
+
+### 2. Findings (read live)
+
+- 63 `has_permission`/`has_permission_org_wide` calls in 40 functions and 1 policy, in five classes
+  (the plan's §2). No function can pass a null scope unguarded today.
+- **An eleventh instance, dormant**: the RLS policy `audit_log_read_own_org` checks
+  `has_permission('export_audit_log')` with the default null, so a department-scoped holder would read
+  the whole organisation's audit log. Not reachable today because `authenticated` has no SELECT on
+  `audit_log` (reads go through `list_audit_log`, organisation-wide since A5). The 2026-10-24 scan read
+  function bodies only and missed it. The plan's Q3 settles its form.
+- The ordering gate's comment in `invariants.test.ts` repeats the misconception ("a null second argument
+  is an organisation-wide check"), and its pattern does not see one-argument calls.
+
+### 3. Open, for the author
+
+1. The plan's Q1–Q6 (approach, raise or false, the audit-log policy, `assign_role`'s precheck, the
+   helper's name, the axis E harness).
+2. The keepalive: the free tier paused within six days of an OK run, and the 11-21 run did not log.
+   A shorter interval, or Pro.
+3. The Supabase connector needs signing in again (`/mcp`) before the next restore through it.
+4. Unchanged: the pharmacy stock list and questions; Part 5B's blockers; the `asDefinerFor` fix; the
+   product name.
+
+### 4. Files
+
+- New: `docs/superpowers/plans/2026-11-24-has-permission-null-barrier.md`.
+- Edited: this file (this entry; the project record's §13, which still listed Phase 4's push as open).
+- Scratch (this session's scratchpad): `readiness-db.cjs`, `null-scope-scan.cjs` (every call with its
+  scope argument, functions and policies), `audit-policy-facts.cjs`, `var-scope-context.cjs`,
+  `nullability.cjs`.
+
+---
+
 ## START HERE — 2026-11-24 — Part 7 complete; handoff to Part 8
 
 Session: "Steward — Part 7: administration Phases 2–4, then the pharmacy fit-gap" (Claude Code, Code
@@ -4348,8 +4460,9 @@ future non-bypassing role.
   and the axis E measurement and remedies, and the organisation-wide short circuit with its
   remedy, the read-path plan tests, and the optional follow-ups F1–F3), then the collaboration
   stage's database half (availability, notifications, requests, transfer notifications), and the
-  whole administration surface (Phases 0 to 4), and the reason-code scope fix.** 93 migrations
-  applied (live and folder agree, 2026-11-15), 550 tests across 43 files, passing 2026-11-15.
+  whole administration surface (Phases 0 to 4), and the reason-code scope fix, and the
+  `has_permission` null-scope barrier.** 94 migrations applied (live and folder agree, 2026-11-25),
+  557 tests across 43 files, passing 2026-11-25.
   The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
@@ -4398,7 +4511,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **550 tests across 43 files, roughly 42 minutes**:
+**Test suite:** `npm test` → `vitest run`. **557 tests across 43 files, roughly 42 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
@@ -4486,6 +4599,11 @@ scheduled report delivery by email.
 - **A guard that only ever blocks is an outage.** Test the case that must be permitted as
   carefully as the case that must be refused.
 - **Security fixes ship alone**, in their own migration and commit.
+- **A permission check names its question** (added 2026-11-25, migration `20261124090000`):
+  `has_permission(key, location)` at a place (a null location is refused with 22004),
+  `has_permission_org_wide(key)` for an organisation-level effect, `has_permission_anywhere(key)` only
+  where a later check decides the place or the record has none. The structural gate "passes no null
+  scope to has_permission" refuses a one-argument or literal-null call in any function or policy.
 - **A performance change is measured at volume before it is pushed** (added 2026-10-15, approved
   with the read-path plan tests). Its test-first step asserts plan shape for every kind of reader it
   touches, not only the counts it targets; then the axis E harness runs with the database to itself.
@@ -4682,9 +4800,10 @@ reasoning behind the remaining items.
 index-selection measurement done 2026-10-12, Tasks 6 and 7 done 2026-10-13, Task 8 done
 2026-10-14):
 
-0. **The administration surface is complete** (all five phases, its §14; Phase 4 on 2026-11-15). Open
-   with the author: a structural barrier for `has_permission(key, NULL)` (its own plan), the push of
-   Phase 4, and what comes next. (The collaboration stage is built and pushed, 2026-10-17.)
+0. **The administration surface is complete** (all five phases, its §14; pushed 2026-11-15), and the
+   **`has_permission` null-scope barrier is built** (2026-11-25,
+   `docs/superpowers/plans/2026-11-24-has-permission-null-barrier.md` §12), local, not pushed. Open
+   with the author: its push, and what comes next. (The collaboration stage is built and pushed, 2026-10-17.)
 1. **The pharmacy fit-gap** when the author's stock list arrives, starting from
    `docs/superpowers/specs/2026-10-16-pharmacy-fit-gap-preparation.md` (its §5 is the reading
    procedure). (The standing in-transit reconciliation is built:

@@ -9,7 +9,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
-import { pool, withRollback, asUser, expectRejection } from '../helpers/db';
+import { pool, withRollback, asUser, asDefinerFor, expectRejection } from '../helpers/db';
 
 afterAll(async () => {
   await pool.end();
@@ -71,12 +71,16 @@ async function createSite(client: PoolClient, orgId: string) {
 }
 
 describe('permissions', () => {
+  // These three asked "held at any scope?" through has_permission(key) with no
+  // location. Since the null-scope barrier (2026-11-24 plan) that question has
+  // its own internal helper, has_permission_anywhere, called as the owner with
+  // the member's identity, as every internal helper is tested.
   it('reports a permission the role holds', async () => {
     await withRollback(async (client) => {
       const { userId } = await seedOrgWithRole(client, ['receive_stock']);
-      await asUser(client, userId, async () => {
+      await asDefinerFor(client, userId, async () => {
         const { rows } = await client.query(
-          `select steward_private.has_permission('receive_stock') as ok`,
+          `select steward_private.has_permission_anywhere('receive_stock') as ok`,
         );
         expect(rows[0].ok).toBe(true);
       });
@@ -86,9 +90,9 @@ describe('permissions', () => {
   it('denies a permission the role does not hold', async () => {
     await withRollback(async (client) => {
       const { userId } = await seedOrgWithRole(client, ['receive_stock']);
-      await asUser(client, userId, async () => {
+      await asDefinerFor(client, userId, async () => {
         const { rows } = await client.query(
-          `select steward_private.has_permission('manage_users') as ok`,
+          `select steward_private.has_permission_anywhere('manage_users') as ok`,
         );
         expect(rows[0].ok).toBe(false);
       });
@@ -99,9 +103,9 @@ describe('permissions', () => {
     await withRollback(async (client) => {
       const { orgId } = await seedOrgWithRole(client, ['manage_users']);
       const stranger = await addMember(client, orgId);
-      await asUser(client, stranger, async () => {
+      await asDefinerFor(client, stranger, async () => {
         const { rows } = await client.query(
-          `select steward_private.has_permission('receive_stock') as ok`,
+          `select steward_private.has_permission_anywhere('receive_stock') as ok`,
         );
         expect(rows[0].ok).toBe(false);
       });
@@ -580,6 +584,100 @@ describe('scope and tenancy isolation', () => {
         );
         expect(error?.message).toMatch(/more than one organisation/i);
       });
+    });
+  });
+});
+
+/**
+ * The null-scope barrier (docs/superpowers/plans/2026-11-24-has-permission-null-barrier.md).
+ * has_permission(key, NULL) meant "held at ANY scope" and was read, eleven
+ * times, as "held organisation-wide". It now refuses a null scope outright, so
+ * a caller must say which question it is asking: has_permission_org_wide or
+ * has_permission_anywhere.
+ */
+describe('permissions — the null-scope barrier', () => {
+  /** An organisation with a site, a department-scoped holder, an organisation-wide holder and a non-holder. */
+  async function seedScopes(client: PoolClient, key: string) {
+    const { orgId, userId: wide } = await seedOrgWithRole(client, [key]);
+    const siteId = await createSite(client, orgId);
+    const scoped = await addMember(client, orgId);
+    const roleId = await createRole(client, orgId, [key]);
+    await client.query(
+      `insert into public.role_assignments (org_id, user_id, role_id, scope_location_id)
+       values ($1, $2, $3, $4)`,
+      [orgId, scoped, roleId, siteId],
+    );
+    const none = await addMember(client, orgId);
+    return { orgId, siteId, wide, scoped, none };
+  }
+
+  it('refuses a null scope for an organisation-wide holder, a site holder and a non-holder', async () => {
+    await withRollback(async (client) => {
+      const s = await seedScopes(client, 'issue_stock');
+      for (const userId of [s.wide, s.scoped, s.none]) {
+        await asUser(client, userId, async () => {
+          const error = (await expectRejection(
+            client,
+            `select steward_private.has_permission('issue_stock', null)`,
+          )) as Error & { code?: string };
+          expect(error.code).toBe('22004');
+          expect(error.message).toMatch(/has_permission_org_wide|has_permission_anywhere/);
+        });
+      }
+    });
+  });
+
+  it('refuses the one-argument form, whose default is a null scope', async () => {
+    await withRollback(async (client) => {
+      const s = await seedScopes(client, 'issue_stock');
+      await asUser(client, s.scoped, async () => {
+        const error = (await expectRejection(
+          client,
+          `select steward_private.has_permission('issue_stock')`,
+        )) as Error & { code?: string };
+        expect(error.code).toBe('22004');
+      });
+    });
+  });
+
+  it('still answers with a location exactly as before', async () => {
+    await withRollback(async (client) => {
+      const s = await seedScopes(client, 'issue_stock');
+      const at = async (userId: string) =>
+        asUser(client, userId, async () =>
+          (await client.query(`select steward_private.has_permission('issue_stock', $1) as ok`, [s.siteId]))
+            .rows[0].ok as boolean,
+        );
+      expect(await at(s.wide)).toBe(true);
+      expect(await at(s.scoped)).toBe(true);
+      expect(await at(s.none)).toBe(false);
+    });
+  });
+
+  it('has_permission_anywhere answers held-at-any-scope, and org_wide only organisation-wide', async () => {
+    await withRollback(async (client) => {
+      const s = await seedScopes(client, 'issue_stock');
+      const ask = async (userId: string, fn: string) =>
+        asDefinerFor(client, userId, async () =>
+          (await client.query(`select steward_private.${fn}('issue_stock') as ok`)).rows[0].ok as boolean,
+        );
+      expect(await ask(s.wide, 'has_permission_anywhere')).toBe(true);
+      expect(await ask(s.scoped, 'has_permission_anywhere')).toBe(true);
+      expect(await ask(s.none, 'has_permission_anywhere')).toBe(false);
+      // The contrast that the eleven defects missed.
+      expect(await ask(s.wide, 'has_permission_org_wide')).toBe(true);
+      expect(await ask(s.scoped, 'has_permission_org_wide')).toBe(false);
+      expect(await ask(s.none, 'has_permission_org_wide')).toBe(false);
+    });
+  });
+
+  it('keeps has_permission_anywhere away from every client role', async () => {
+    await withRollback(async (client) => {
+      const { rows } = await client.query(`
+        select has_function_privilege('authenticated', 'steward_private.has_permission_anywhere(public.permission_key)', 'execute') as authed,
+               has_function_privilege('anon', 'steward_private.has_permission_anywhere(public.permission_key)', 'execute') as anon
+      `);
+      expect(rows[0]).toEqual({ authed: false, anon: false });
     });
   });
 });

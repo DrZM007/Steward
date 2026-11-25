@@ -168,6 +168,9 @@ const NO_IDENTIFIER = [
   'public.create_role',
   'public.create_unit_of_measure',
   'public.define_item_attribute',
+  // Client-callable since 20261124090000 (the audit_log policy calls it):
+  // a permission key only, answering about the caller alone.
+  'steward_private.has_permission_org_wide',
 ];
 
 const CONTROLS = `
