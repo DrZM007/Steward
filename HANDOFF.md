@@ -4511,8 +4511,8 @@ future non-bypassing role.
   stage's database half (availability, notifications, requests, transfer notifications), and the
   whole administration surface (Phases 0 to 4), and the reason-code scope fix, and the
   `has_permission` null-scope barrier, and the in-database heartbeat.** 95 migrations applied (live and
-  folder agree, 2026-11-25), 562 tests across 44 files (557 in the full run of 2026-11-25; the heartbeat's
-  five added after it, passing with structural).
+  folder agree, 2026-11-25), 565 tests across 45 files (557 in the full run of 2026-11-25; the heartbeat's
+  five and the harness's three added after it, passing with structural and foundation).
   The migration
   count was verified against the live
   database's own `schema_migrations`, not counted from the folder: 47 applied, 47 files on
@@ -4561,7 +4561,7 @@ the enum was written once so the permission model would not need migrating every
 it means "the key exists" is not evidence the control does. `transfer_between_sites` sat in
 that list unreferenced for months and turned out to be a real hole.
 
-**Test suite:** `npm test` → `vitest run`. **557 tests across 43 files, roughly 42 minutes**:
+**Test suite:** `npm test` → `vitest run`. **565 tests across 45 files, roughly 42 minutes**:
 every query is a round trip to Ireland, so the suite is slow by construction rather than by
 inefficiency. Budget for that before assuming something has hung.
 
