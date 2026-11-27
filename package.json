@@ -20,7 +20,7 @@
     "@types/pg": "^8.20.4",
     "dotenv": "^17.4.2",
     "pg": "^8.22.0",
-    "supabase": "^2.0.0",
+    "supabase": "^2.122.1",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   }
