@@ -7,6 +7,27 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
+## 2026-11-27: Supabase CLI 3.x (read before any migration)
+
+The CLI dev dependency moved 2.122.1 -> 3.4.0 to clear a security scan (2.x bundles a Go
+library on the known-exploited list). **3.x changed the db commands' target flags:**
+
+- `--db-url`, `--linked`, `--local` and `--project-ref` are gone. Use `--remote` (the linked
+  project) or `--remote=<ref|branch|url>`, or `--stack` for a local stack.
+- **Bare `supabase db push` now targets the local database** (2.x pushed to the linked
+  project). The `db:push` npm script is therefore `supabase db push --remote`. `db reset` and
+  `db diff` are local by default in both versions, so the remote cannot be reset by accident.
+- The migration command is now `npx supabase db push --remote="$STEWARD_DB_URL"`. Do a dry run
+  first, as before.
+- `link` no longer takes `--password`.
+- Under an agent the CLI prints JSON help; add `--agent no` for text.
+
+Not exercised against the database in that session (no migration was due): only the help
+output of each scripted command was compared between 2.x and 3.x. The first real push on 3.x
+should use the dry run and check the result.
+
+---
+
 ## 2026-11-25 14:40 SAST — Part 8: the asDefinerFor fix (the harness masked first errors)
 
 Not a handoff: the running record. On the author's "continue".
@@ -3629,7 +3650,8 @@ All recorded below. None new.
   Node through a Bash heredoc. Two such attempts on 2026-10-06 failed to match text that was
   byte-identical on disk, and the cause was never established. The Edit tool and files written
   with the Write tool both worked.
-- Migrations apply with `npx supabase db push --db-url "$STEWARD_DB_URL"` after
+- Migrations apply with `npx supabase db push --remote="$STEWARD_DB_URL"` (CLI 3.x; was
+  `--db-url` on 2.x) after
   `set -a; . ./.env; set +a`. Do a dry run first; ignore the Docker noise in its output.
 
 ### 6. The author's words that matter
@@ -4994,4 +5016,4 @@ library/education resources, events/AV equipment, construction/site tools. Same 
 reuse, no new mechanics.
 
 Write the failing test first, confirm it fails, then the migration, then
-`npx supabase db push --db-url "$STEWARD_DB_URL"`, then the tests, then commit.
+`npx supabase db push --remote="$STEWARD_DB_URL"`, then the tests, then commit.

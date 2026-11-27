@@ -12,7 +12,7 @@
     "probe": "node scripts/probe-cross-tenant.cjs",
     "db:link": "supabase link",
     "db:diff": "supabase db diff",
-    "db:push": "supabase db push",
+    "db:push": "supabase db push --remote",
     "db:reset": "supabase db reset"
   },
   "devDependencies": {
@@ -20,7 +20,7 @@
     "@types/pg": "^8.20.4",
     "dotenv": "^17.4.2",
     "pg": "^8.22.0",
-    "supabase": "^2.122.1",
+    "supabase": "^3.4.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   }
