@@ -7,6 +7,32 @@ notices throughout this repository are integral to the work and must not be remo
 
 ---
 
+## 2026-11-30 18:00 SAST — Part 9: migrations pushed by a repo script on CLI 3.x
+
+Session: "Steward — Part 9: heartbeat watch, then the pharmacy fit-gap" (detached to top level, in the
+"Steward" sidebar group, not pinned). Not a handoff: the running record. The START HERE entry below still
+holds; this closes its next step 3.
+
+- **Readiness check** (11:58 SAST, read-only): git, Part 5B's worktree, 95 migrations live and in the folder,
+  30 MB, structural and heartbeat 71/71 all matched. `scripts/keepalive.log`: 2026-11-30 07:00 UTC
+  `heartbeat_age_h=4.0`, no FAIL since the 11-24 restore; asked directly at 18:00 SAST the age was 13.0 h.
+- Two stale project-record lines corrected (status counts; §4's CLI version), `f8deea8`, pushed on "cpm"
+  after the secrets scan (clean, control caught; remote equal to HEAD).
+- **`scripts/db-push.cjs`** (new, on "keep going"; replaces Part 8's scratch `db-push.cjs`, which passed the
+  removed `--db-url`). Dry run by default; `--apply` adds `--yes`, the only confirmation 3.x accepts for a
+  hosted change (it no longer reads a `y` on stdin). It runs the CLI's own `dist/supabase.js` with this Node
+  binary, no `npx` and no shell, passing `--remote=<url>` from `.env`; URL and password are redacted from the
+  output and Docker/catalogue noise is counted. `--include-all` passes through when asked.
+- **Verified**: the dry run against `steward-dev` said "Remote database is up to date" (exit 0). Positive
+  control: a planted `29991231000000_dry_run_control.sql` (`select 1;`) made the dry run list it under "Would
+  push these migrations", then the file was removed; the database still has 95 migrations. Authorship 13/13.
+  `--apply` has not been run: no migration is due.
+- The CLI warns that `auth.email.enable_signup` and `auth.sms.enable_signup` in `supabase/config.toml` are
+  deprecated in favour of `auth.*.enabled`, removed in v4. Local-stack config only; not changed.
+- Commit local, not pushed.
+
+---
+
 ## START HERE — 2026-11-30 11:48 SAST — Part 8 complete; handoff to Part 9
 
 Session: "Steward — Part 8: the has_permission(NULL) barrier, plan first" (Claude Code, Code tab,
@@ -4507,6 +4533,7 @@ application.
 - **Supabase CLI is a devDependency, not global** — 3.4.0 since 2026-11-27 (`^3.4.0` in
   `package.json`, locked to 3.4.0 by `package-lock.json`), reproducible from the repo with `npm ci`. Invoke as `npx supabase`. On 3.x `db push` needs `--remote` or
   `--remote=<url>` (`--db-url` is gone; a bare `db push` targets a local stack); see the 2026-11-27 entry.
+  Apply migrations with `node scripts/db-push.cjs` (dry run) then `--apply` (2026-11-30).
 - Node 22.22.3, npm 10.9.8, git 2.54.0.
 - Git prints CRLF warnings on every commit. Cosmetic on Windows; ignore.
 - **Keepalive.** `scripts/keepalive.cjs` runs one read so the free tier does not
