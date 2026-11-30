@@ -4363,7 +4363,9 @@ transfers, and transfer notifications. Then, 2026-10-17/21, the administration s
 audit gap) and Phase 1 (roles and assignments with a lock-out guard), and on 2026-10-24 Phase 2
 (places), a reason-code scope fix shipped alone, and Phase 3 (settings and catalogue upkeep), and on
 2026-11-15 Phase 4 (members), completing the administration surface.
-**93 migrations**, **43 test files, 550 tests**, all passing 2026-11-15 (vitest 4.1.12).
+**95 migrations** (live and folder agree, 2026-11-30), **45 test files, 565 tests** (the last full run,
+557/557 across 43 files, was 2026-11-25; the heartbeat's and the harness's tests were added after it and
+pass in their groups; vitest 4.1.12).
 
 Remaining in the core plan: nothing from Task 8. Axis E's residual (an organisation-wide viewer
 building the whole visible set) was short-circuited on 2026-10-15 in the list functions; in the
@@ -4502,8 +4504,9 @@ application.
   GitHub dependency, `hyperframes-monorepo`). Steward sits inside that folder, so it has
   its own `package.json` specifically to stop npm walking up. Never run npm in Steward
   before that file exists.
-- **Supabase CLI is a devDependency, not global** — version pinned at 2.111.0 and
-  reproducible from the repo. Invoke as `npx supabase`.
+- **Supabase CLI is a devDependency, not global** — 3.4.0 since 2026-11-27 (`^3.4.0` in
+  `package.json`, locked to 3.4.0 by `package-lock.json`), reproducible from the repo with `npm ci`. Invoke as `npx supabase`. On 3.x `db push` needs `--remote` or
+  `--remote=<url>` (`--db-url` is gone; a bare `db push` targets a local stack); see the 2026-11-27 entry.
 - Node 22.22.3, npm 10.9.8, git 2.54.0.
 - Git prints CRLF warnings on every commit. Cosmetic on Windows; ignore.
 - **Keepalive.** `scripts/keepalive.cjs` runs one read so the free tier does not
